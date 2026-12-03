@@ -1,0 +1,881 @@
+/* =========================================================
+   GAME: state, world objects, quests, trials, UI, save, loop
+   ========================================================= */
+const SAVE = 'emberveil_save_v1';
+const G = {
+  started: false, paused: false, dialog: false, cine: false, getOpen: false, time0: 0, clock: 8.5, day: 1,
+  gems: 0, arrows: 10, maxArrows: 30, potions: 1, shards: 0, hitstop: 0, slow: 0, warm: 0, satchel: false,
+  stats: { kills: 0, deaths: 0, play: 0, chests: 0 }, quest: { main: 0, pip: 0, lant: 0 },
+  shrines: {}, towers: {}, chests: {}, lanterns: {}, rewards: {}, known: { blade: false }, checkpoint: 'village',
+  barrier: { down: false }, arenaLock: false, bossDone: false, trial: null,
+};
+const isNight = () => G.clock % 24 < 5.5 || G.clock % 24 > 19.6;
+const INTER = [], PROPS = [];
+function addInter(o) { INTER.push(o); return o; }
+const glowMat = c => new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
+
+/* ---------- icons ---------- */
+const ICON = {
+  shard: '<svg viewBox="0 0 40 40"><path d="M20 2l12 18-12 18L8 20z" fill="#ff8a3d" stroke="#fff3d6" stroke-width="2"/><path d="M20 2l-5 18 5 18" fill="#ffc47a" opacity=".6"/></svg>',
+  glider: '<svg viewBox="0 0 40 40"><path d="M3 16Q20 2 37 16L20 20z" fill="#f1e4c4" stroke="#14110d" stroke-width="1.6"/><path d="M8 13Q20 6 32 13" stroke="#b9442f" stroke-width="3" fill="none"/><path d="M14 18l6 16 6-16" stroke="#8a5a35" stroke-width="2" fill="none"/></svg>',
+  heart: '<svg viewBox="0 0 24 24"><path d="M12 21.6C5 16.6 1.5 13 1.5 8.6 1.5 5.4 4 3 7 3c2 0 3.8 1 5 2.8C13.2 4 15 3 17 3c3 0 5.5 2.4 5.5 5.6 0 4.4-3.5 8-10.5 13z" fill="#e8424a" stroke="#fff" stroke-width="1.2"/></svg>',
+  stamina: '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="14" fill="none" stroke="#9be36b" stroke-width="6"/><circle cx="20" cy="20" r="6" fill="#d8ffb8"/></svg>',
+  quiver: '<svg viewBox="0 0 40 40"><rect x="13" y="12" width="14" height="25" rx="3" fill="#8a5a35" stroke="#14110d" stroke-width="1.5"/><path d="M16 12V3M20 12V2M24 12V4" stroke="#efe6cf" stroke-width="2"/></svg>',
+  satchel: '<svg viewBox="0 0 40 40"><path d="M8 15h24v18H8z" fill="#9a6a3e" stroke="#14110d" stroke-width="1.6"/><path d="M8 15l12 9 12-9M14 15q6-12 12 0" stroke="#14110d" stroke-width="1.6" fill="none"/></svg>',
+  potion: '<svg viewBox="0 0 40 40"><path d="M16 4h8v8l8 10a10 10 0 01-8 14h-8A10 10 0 018 22l8-10z" fill="#e0483e" stroke="#14110d" stroke-width="1.6"/></svg>',
+  gem: '<svg viewBox="0 0 40 40"><path d="M20 3l13 12-13 22L7 15z" fill="#5fe08f" stroke="#14110d" stroke-width="1.6"/></svg>',
+  arrows: '<svg viewBox="0 0 40 40"><path d="M6 34L32 8M32 8l-9 1M32 8l-1 9" stroke="#efe6cf" stroke-width="3" fill="none" stroke-linecap="round"/></svg>',
+  lantern: '<svg viewBox="0 0 40 40"><path d="M14 10h12l3 18H11z" fill="#ffcf6a" stroke="#14110d" stroke-width="1.6"/><path d="M17 10V6h6v4M12 28h16v4H12z" fill="#5a3a22" stroke="#14110d" stroke-width="1.4"/></svg>',
+  sword: '<svg viewBox="0 0 40 40"><path d="M8 32L30 6l3 1-1 3L10 34M12 26l4 4M6 34l3-3" stroke="#dfe6ee" stroke-width="3" fill="none" stroke-linecap="round"/></svg>',
+  shield: '<svg viewBox="0 0 40 40"><path d="M20 4l13 5v10c0 8-6 14-13 17C13 33 7 27 7 19V9z" fill="#8a5a35" stroke="#dfe6ee" stroke-width="2"/><path d="M20 13l5 6-5 6-5-6z" fill="#c8433a"/></svg>',
+  bow: '<svg viewBox="0 0 40 40"><path d="M10 4c14 6 14 26 0 32M10 4v32" stroke="#c59a62" stroke-width="2.5" fill="none"/></svg>',
+};
+
+/* ---------- small UI helpers ---------- */
+function toast(t) { const el = document.createElement('div'); el.className = 'toast txt-o'; el.textContent = t; const box = $('#toasts'); box.appendChild(el); while (box.children.length > 4) box.firstChild.remove(); setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 450); }, 2600); }
+let bannerT = 0;
+function banner(title, sub = '', dur = 3.2) { const b = $('#banner'); b.querySelector('.l').textContent = title; b.querySelector('.s').textContent = sub; b.classList.add('on'); clearTimeout(bannerT); bannerT = setTimeout(() => b.classList.remove('on'), dur * 1000); }
+function bumpGems() { const g = $('#gems'); g.style.transform = 'scale(1.3)'; setTimeout(() => g.style.transform = '', 120); }
+function fade(on) { $('#fade').classList.toggle('on', on); return new Promise(r => setTimeout(r, 720)); }
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- dialogue ---------- */
+let DLG = null;
+function say(who, lines, opts) {
+  return new Promise(res => {
+    G.dialog = true; if (P.aim) aimEnd(false); inp.atk = inp.shield = false;
+    const box = $('#dlg'); box.classList.remove('hidden'); box.querySelector('.who').textContent = who;
+    DLG = { lines: Array.isArray(lines) ? lines : [lines], i: -1, opts, res, typing: false };
+    dlgNext();
+  });
+}
+function dlgNext() {
+  const D = DLG; if (!D) return;
+  const box = $('#dlg'), t = box.querySelector('.t'), o = box.querySelector('.opts');
+  if (D.typing) { D.typing = false; t.innerHTML = D.lines[D.i]; showOpts(); return; }
+  if (D.opts && D.i === D.lines.length - 1) return;
+  D.i++;
+  if (D.i >= D.lines.length) { closeDlg(-1); return; }
+  o.innerHTML = ''; box.querySelector('.nx').style.display = 'none';
+  const full = D.lines[D.i]; let n = 0; D.typing = true; t.innerHTML = '';
+  const plain = full.replace(/<[^>]+>/g, '');
+  const step = () => { if (!D.typing || DLG !== D) return; n += 2; if (n % 6 === 0) SFX.talk(); if (n >= plain.length) { D.typing = false; t.innerHTML = full; showOpts(); return; } t.textContent = plain.slice(0, n); setTimeout(step, 22); };
+  step();
+  function showOpts() {
+    box.querySelector('.nx').style.display = D.opts && D.i === D.lines.length - 1 ? 'none' : 'block';
+    if (D.opts && D.i === D.lines.length - 1) {
+      if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); }
+      o.innerHTML = ''; D.opts.forEach((txt, k) => { const b = document.createElement('button'); b.innerHTML = `<span class="kb" style="margin-right:8px;min-width:20px;height:20px;font-size:12px">${k + 1}</span>${txt}`; b.onclick = e => { e.stopPropagation(); closeDlg(k); }; o.appendChild(b); });
+    }
+  }
+}
+function closeDlg(k) { const D = DLG; DLG = null; $('#dlg').classList.add('hidden'); setTimeout(() => { if (!DLG && !G.getOpen) G.dialog = false; }, 60); if (D) D.res(k); }
+$('#dlg').addEventListener('click', () => { if (DLG && !(DLG.opts && DLG.i === DLG.lines.length - 1 && !DLG.typing)) dlgNext(); });
+
+/* ---------- item get ---------- */
+let GETRES = null;
+function showGet(icon, title, desc) {
+  return new Promise(res => {
+    G.getOpen = true; G.dialog = true; inp.atk = inp.shield = false; SFX.get();
+    const g = $('#get'); g.querySelector('.ic').innerHTML = ICON[icon] || ''; g.querySelector('h2').textContent = title; g.querySelector('p').textContent = desc; g.classList.remove('hidden');
+    const t0 = performance.now(); GETRES = () => { if (performance.now() - t0 < 700) return; GETRES = null; g.classList.add('hidden'); G.getOpen = false; setTimeout(() => { if (!DLG && !G.getOpen) G.dialog = false; }, 60); res(); };
+  });
+}
+$('#get').addEventListener('click', () => GETRES && GETRES());
+
+/* ---------- NPCs ---------- */
+function makeNPC(o) {
+  const g = new THREE.Group(), OL = .022;
+  M(new THREE.CylinderGeometry(.28 * (o.wide || 1), .5 * (o.wide || 1), 1.25, 14), TOON(o.robe), 0, .62, 0, g, OL);
+  M(new THREE.CylinderGeometry(.3 * (o.wide || 1), .3 * (o.wide || 1), .1, 14), TOON(o.belt || 0x5a3a22), 0, .95, 0, g);
+  const head = new THREE.Group(); head.position.set(0, 1.5, 0); g.add(head);
+  M(new THREE.SphereGeometry(.25, 16, 12), TOON(o.skin || 0xe9bf98), 0, 0, 0, head, OL);
+  for (const s of [-1, 1]) M(new THREE.SphereGeometry(.03, 6, 5), new THREE.MeshBasicMaterial({ color: 0x1b1512 }), s * .085, .02, .23, head);
+  if (o.hair) M(new THREE.SphereGeometry(.27, 14, 10, 0, TAU, 0, Math.PI * .5), TOON(o.hair), 0, .03, -.03, head, OL).rotation.x = -.3;
+  if (o.bun) M(new THREE.SphereGeometry(.13, 10, 8), TOON(o.hair), 0, .2, -.2, head);
+  if (o.cap) { M(new THREE.CylinderGeometry(.27, .27, .12, 14), TOON(o.cap), 0, .17, 0, head); M(new THREE.BoxGeometry(.3, .03, .18), TOON(o.cap), 0, .13, .25, head); }
+  if (o.stache) M(new THREE.BoxGeometry(.2, .05, .05), TOON(o.hair || 0x5a3a22), 0, -.08, .24, head);
+  for (const s of [-1, 1]) { const a = M(new THREE.CylinderGeometry(.07, .06, .6, 8), TOON(o.robe), s * .34 * (o.wide || 1), 1.0, .05, g, OL); a.rotation.z = s * .25; a.rotation.x = -.3; }
+  if (o.staff) { const st = M(new THREE.CylinderGeometry(.03, .035, 1.8, 6), TOON(0x6b4329), .5, .9, .2, g); M(new THREE.SphereGeometry(.09, 8, 6), glowMat(0xffb060), .5, 1.82, .2, g); }
+  g.traverse(m => { if (m.isMesh) m.castShadow = true; });
+  return { g, head };
+}
+const NPCS = {};
+function placeNPC(id, o, spot) { const n = makeNPC(o); n.g.position.set(spot.x, groundH(spot.x, spot.z), spot.z); n.g.rotation.y = spot.yaw; n.baseYaw = spot.yaw; scene.add(n.g); addCol(spot.x, spot.z, .5); NPCS[id] = n; return n; }
+placeNPC('maren', { robe: 0x6d5a7a, hair: 0xe8e4dc, bun: 1, staff: 1, skin: 0xe0b48c }, NPCSPOTS.maren);
+placeNPC('pip', { robe: 0xd9893a, wide: 1.25, cap: 0x6b4329, stache: 1, hair: 0x6b4329, belt: 0x3a2a20 }, NPCSPOTS.pip);
+const questMark = new THREE.Sprite(alertMat); questMark.scale.set(.8, .8, 1); scene.add(questMark);
+
+/* ---------- chests ---------- */
+const CHESTS = [];
+const chestMat = { wood: TOON(0x8a5631), band: TOON(0xd9a441), dark: TOON(0x3a2a20) };
+function addChest(id, x, z, y, content, o = {}) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = o.yaw ?? rand(0, TAU);
+  M(new THREE.BoxGeometry(1.2, .62, .8), chestMat.wood, 0, .31, 0, g); for (const s of [-.42, .42]) M(new THREE.BoxGeometry(.1, .64, .82), chestMat.band, s, .31, 0, g);
+  const lid = new THREE.Group(); lid.position.set(0, .62, -.4); g.add(lid);
+  M(new THREE.CylinderGeometry(.4, .4, 1.2, 10, 1, false, 0, Math.PI), chestMat.wood, 0, 0, .4, lid).rotation.z = Math.PI / 2;
+  for (const s of [-.42, .42]) M(new THREE.CylinderGeometry(.41, .41, .1, 10, 1, false, 0, Math.PI), chestMat.band, s, 0, .4, lid).rotation.z = Math.PI / 2;
+  M(new THREE.BoxGeometry(.16, .2, .06), chestMat.band, 0, -.02, .82, lid);
+  scene.add(g); PROPS.push(g);
+  const c = { id, x, z, y, g, lid, content, opened: !!G.chests[id], locked: !!o.camp, camp: o.camp };
+  if (c.opened) lid.rotation.x = -1.9;
+  addCol(x, z, .7, y + .9);
+  CHESTS.push(c);
+  addInter({ x, z, y, r: 2.2, label: () => c.opened ? null : c.locked ? 'Locked · defeat the camp' : 'Open', act: () => { if (!c.locked) openChest(c); else SFX.block(); } });
+  return c;
+}
+async function openChest(c) {
+  if (c.opened) return; c.opened = true; G.chests[c.id] = 1; G.stats.chests++;
+  SFX.open(); let t = 0; const an = () => { t += .05; c.lid.rotation.x = -Math.min(1.9, t * 3); if (t < .7) requestAnimationFrame(an); }; an();
+  spawnBurst(c.x, c.y + 1, c.z, 0xffe7a0, 18, 4, .08, { grav: -1 });
+  await wait(450); const k = c.content;
+  if (k.kind === 'gems') { G.gems += k.val; SFX.chest(); toast(`Found ${k.val} gems`); bumpGems(); }
+  else if (k.kind === 'arrows') { G.arrows = Math.min(G.maxArrows, G.arrows + k.val); SFX.chest(); toast(`Found ${k.val} arrows`); }
+  else if (k.kind === 'potion') { G.potions = Math.min(5, G.potions + 1); SFX.chest(); toast('Found a Red Tonic'); }
+  else if (k.kind === 'stamina') { P.maxSta += 25; P.sta = P.maxSta; await showGet('stamina', 'Stamina Vessel', 'Your stamina wheel grows. You can sprint, climb and glide for longer.'); }
+  else if (k.kind === 'satchel') { G.satchel = true; await showGet('satchel', "Pip's Satchel", G.quest.pip ? 'Bring it back to Pip in Meadowrest.' : 'A merchant\'s satchel. Someone in Meadowrest must be missing it.'); if (G.quest.pip < 2) G.quest.pip = 2; }
+  saveGame();
+}
+
+/* ---------- lanterns ---------- */
+const LANTERNS = [];
+(function placeLanterns() {
+  seedN = 9090;
+  for (let i = 0; i < 15; i++) {
+    let best = null, bs = -1e9;
+    for (let k = 0; k < 40; k++) {
+      const a = (i + sr(0, 1)) / 15 * TAU, r = sr(110, 500), x = Math.cos(a) * r, z = Math.sin(a) * r, h = groundH(x, z), t = typeAt(x, z);
+      if (h < 2 || t === 5 || t === 7 || t === 1 || groundN(x, z).y < .75) continue;
+      const sc = h * .6 + sr(0, 25) + (t === 6 ? 15 : 0); if (sc > bs) { bs = sc; best = { x, z, h }; }
+    }
+    if (!best) continue;
+    const id = 'l' + i, g = new THREE.Group(); g.position.set(best.x, best.h, best.z);
+    M(new THREE.CylinderGeometry(.06, .08, 1.6, 6), TOON(0x6b4329), 0, .8, 0, g); M(new THREE.BoxGeometry(.5, .06, .06), TOON(0x6b4329), .2, 1.58, 0, g);
+    const lan = new THREE.Group(); lan.position.set(.42, 1.32, 0); g.add(lan);
+    M(new THREE.CylinderGeometry(.16, .2, .36, 6), glowMat(0xffc86a), 0, 0, 0, lan); M(new THREE.ConeGeometry(.22, .16, 6), TOON(0x3a2a20), 0, .25, 0, lan); M(new THREE.CylinderGeometry(.2, .2, .05, 6), TOON(0x3a2a20), 0, -.2, 0, lan);
+    scene.add(g); PROPS.push(g); const L = { id, x: best.x, z: best.z, y: best.h, g, lan, got: !!G.lanterns[id] }; g.visible = !L.got; g.userData.gone = L.got; LANTERNS.push(L);
+    addInter({ x: best.x + .4, z: best.z, y: best.h + 1, r: 2.4, label: () => L.got ? null : 'Take lantern', act: () => { L.got = true; G.lanterns[id] = 1; g.visible = false; g.userData.gone = true; SFX.chest(); spawnBurst(L.x, L.y + 1.3, L.z, 0xffd27a, 20, 3, .08, { grav: -2 }); const n = lanternCount(); toast(`Festival lantern ${n}/15`); if (n === 1 && !G.quest.lant) toast('Elder Maren might like to hear about these'); saveGame(); } });
+  }
+})();
+const lanternCount = () => Object.keys(G.lanterns).length;
+
+/* ---------- towers ---------- */
+TOWERS.forEach(t => {
+  const cr = new THREE.Mesh(new THREE.OctahedronGeometry(.4, 0), glowMat(0x6a7a8a)); cr.position.set(t.x + 2, t.top + 2.4, t.z - 1.4); M(new THREE.CylinderGeometry(.25, .4, 1.6, 6), TOON(0x5b5560), t.x + 2, t.top + .8, t.z - 1.4, scene); addCol(t.x + 2, t.z - 1.4, .45, t.top + 1.6); scene.add(cr); t.crystal = cr;
+  t.onTop = () => { if (!G.towers[t.id]) activateTower(t); };
+  addInter({ x: t.x, z: t.z + 3.9, y: t.y0 + 1, r: 2.6, label: () => P.pos.y < t.top - 3 ? 'Climb' : null, act: () => startLadder(t) });
+  addChest('tower_' + t.id, t.x - 2.2, t.z - 1.8, t.top, [{ kind: 'arrows', val: 15 }, { kind: 'potion' }, { kind: 'stamina' }, { kind: 'gems', val: 50 }][TOWERS.indexOf(t)], { yaw: .6 });
+});
+const WPt = { x: WP.x, z: WP.z, y0: WP.y0, top: WP.top, name: 'Wind Pillar' };
+addInter({ x: WP.x, z: WP.z + 3.9, y: WP.y0 + 1, r: 2.6, label: () => P.pos.y < WP.top - 3 ? 'Climb' : null, act: () => startLadder(WPt) });
+async function activateTower(t) {
+  G.towers[t.id] = 1; t.crystal.material.color.setHex(0x6fe8ff); SFX.reveal(); revealFog(t.x, t.z, 330, true);
+  SHRINES.forEach(s => { if (Math.hypot(s.x - t.x, s.z - t.z) < 340) G.known[s.id] = true; });
+  spawnBurst(t.x, t.top + 2, t.z, 0x9ff0ff, 40, 8, .12, { grav: -2 });
+  banner(t.name, 'Map updated · fast travel unlocked', 3.5); saveGame();
+}
+
+/* ---------- shrines ---------- */
+const orbGeo = new THREE.SphereGeometry(.55, 18, 14);
+SHRINES.forEach(s => {
+  s.rune = new THREE.Mesh(new THREE.TorusGeometry(5.2, .08, 6, 64), glowMat(0xff8a3d)); s.rune.rotation.x = Math.PI / 2; s.rune.position.set(s.x, s.y + .03, s.z); scene.add(s.rune);
+  s.gem = new THREE.Mesh(new THREE.OctahedronGeometry(.4, 0), glowMat(0xff8a3d)); s.gem.position.set(s.x, s.y + 2.1, s.z); scene.add(s.gem);
+  s.orb = new THREE.Mesh(orbGeo, glowMat(0xffb060)); s.orb.position.set(s.x, s.y + 2.4, s.z); s.orb.visible = false; scene.add(s.orb);
+  addInter({ x: s.x, z: s.z, y: s.y + 1, r: 2.8, label: () => shrineLabel(s), act: () => shrineAct(s) });
+});
+function shrineLabel(s) {
+  if (G.shrines[s.id]) return 'Rest at the shrine';
+  if (s.solved) return 'Take the Ember Shard';
+  if (G.trial && G.trial.s === s) return null;
+  if (s.id === 'weight') return s.cageOpen ? 'Touch the pedestal' : 'Read the inscription';
+  return 'Begin: ' + s.name;
+}
+async function shrineAct(s) {
+  if (G.shrines[s.id]) { P.hp = P.maxHp; P.sta = P.maxSta; G.checkpoint = s.id; SFX.heart(); toast('Health restored · checkpoint set'); saveGame(); return; }
+  if (s.solved) return claimShard(s);
+  if (s.id === 'weight') { if (s.cageOpen) { solveShrine(s); return; } await say('Inscription', ['"The light rests behind iron. Only true weight may lift the bars."', 'A worn stone plate sits nearby. Something heavy must press it down.']); G.known.weight = true; return; }
+  G.known[s.id] = true;
+  startTrial(s);
+}
+function solveShrine(s) { if (s.solved) return; s.solved = true; if (G.trial && G.trial.s === s) endTrial(); s.orb.visible = true; SFX.shrine(); banner('Trial complete', s.name, 3); spawnBurst(s.x, s.y + 2.4, s.z, 0xffc070, 40, 7, .12, { grav: -1 }); }
+async function claimShard(s) {
+  s.solved = false; s.orb.visible = false; G.shrines[s.id] = 1; G.shards++; P.maxHp += 4; P.hp = P.maxHp; G.checkpoint = s.id;
+  s.rune.material.color.setHex(0x6fd0ff); s.gem.material.color.setHex(0x6fd0ff);
+  await showGet('shard', `Ember Shard ${G.shards}/4`, G.shards < 4 ? 'A piece of the old light. Your heart grows stronger: +1 heart container.' : 'All four shards burn together. The barrier around the Ember Spire is weakening.');
+  if (G.shards >= 4 && G.quest.main < 2) { G.quest.main = 2; banner('The Spire awaits', 'Enter the Ember Spire', 3.5); }
+  saveGame();
+}
+
+/* ---- trial objects ---- */
+// sight crystals
+SH.sight.crystals.forEach((c, i) => {
+  c.mesh = new THREE.Mesh(new THREE.OctahedronGeometry(.8, 0), new THREE.MeshToonMaterial({ color: 0x7a8aa8, gradientMap: gradTex, emissive: 0x223344 })); c.mesh.position.set(c.x, c.y, c.z); scene.add(c.mesh);
+  c.lit = false;
+  HITTABLES.push({ x: c.x, y: c.y, z: c.z, r: 1, onHit(dmg, kind) { const T = G.trial; if (!T || T.s.id !== 'sight') { if (!G.shrines.sight && !SH.sight.solved) toast('The crystal hums... begin the trial at the shrine'); return; } if (c.lit) return; c.lit = true; SFX.crystal(); c.mesh.material.color.setHex(0xffa040); c.mesh.material.emissive.setHex(0xff6a10); spawnBurst(c.x, c.y, c.z, 0xffc070, 20, 6, .1); if (SH.sight.crystals.every(q => q.lit)) solveShrine(SH.sight); } });
+});
+// weight: block, plate, cage
+(function () {
+  const s = SH.weight, b = s.block;
+  b.mesh = new THREE.Mesh(new THREE.BoxGeometry(b.s, b.s, b.s), TOON(0x9a92a2)); b.mesh.castShadow = b.mesh.receiveShadow = true; scene.add(b.mesh);
+  const rune = new THREE.Mesh(new THREE.PlaneGeometry(b.s * .7, b.s * .7), glowMat(0xff8a3d)); for (let i = 0; i < 4; i++) { const r = rune.clone(); r.rotation.y = i * Math.PI / 2; r.position.set(Math.sin(i * Math.PI / 2) * (b.s / 2 + .01), 0, Math.cos(i * Math.PI / 2) * (b.s / 2 + .01)); b.mesh.add(r); }
+  b.box = addBox(0, 0, 0, 0, 0);
+  s.plateMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.5, .25, 16), TOON(0x6f6a7a)); s.plateMesh.position.set(s.plate.x, groundH(s.plate.x, s.plate.z) + .1, s.plate.z); scene.add(s.plateMesh);
+  const pr = new THREE.Mesh(new THREE.TorusGeometry(1.1, .05, 4, 32), glowMat(0xff8a3d)); pr.rotation.x = Math.PI / 2; pr.position.y = .14; s.plateMesh.add(pr);
+  s.cage = new THREE.Group(); s.cage.position.set(s.x, s.y, s.z); scene.add(s.cage); s.cageCols = [];
+  for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; M(new THREE.CylinderGeometry(.08, .08, 3.4, 6), TOON(0x3a3640), Math.cos(a) * 2.2, 1.7, Math.sin(a) * 2.2, s.cage); s.cageCols.push(addCol(s.x + Math.cos(a) * 2.2, s.z + Math.sin(a) * 2.2, .3)); }
+  M(new THREE.TorusGeometry(2.2, .1, 5, 24), TOON(0x3a3640), 0, 3.4, 0, s.cage).rotation.x = Math.PI / 2;
+  s.cageK = 0; s.cageOpen = false;
+  function place() { const y = groundH(b.x, b.z); b.y = y; b.mesh.position.set(b.x, y + b.s / 2 - .05, b.z); const h = b.s / 2; Object.assign(b.box, { x0: b.x - h, x1: b.x + h, z0: b.z - h, z1: b.z + h, top: y + b.s }); }
+  b.place = place; place();
+  PLATS.push(b.plat = { type: 'b', x0: 0, x1: 0, z0: 0, z1: 0, y: 0 });
+})();
+function updateBlock(dt) {
+  const s = SH.weight, b = s.block; if (s.cageOpen && !G.trial) { /* keep */ }
+  const h = b.s / 2, dx = P.pos.x - b.x, dz = P.pos.z - b.z;
+  const mv = moveInput();
+  if (P.onGround && Math.abs(P.pos.y - b.y) < 1 && mv.lengthSq() > .3 && Math.max(Math.abs(dx), Math.abs(dz)) < h + .75) {
+    let ax = 0, az = 0; if (Math.abs(dx) > Math.abs(dz)) ax = -Math.sign(dx); else az = -Math.sign(dz);
+    const dot = mv.x * ax + mv.z * az;
+    if (dot > .6) {
+      const sp = 1.7 * dt, nx = b.x + ax * sp, nz = b.z + az * sp, ng = groundH(nx, nz);
+      if (Math.hypot(nx - s.x, nz - s.z) < 13 && Math.hypot(nx - s.x, nz - s.z) > 4.6 && Math.abs(ng - b.y) < .8) { b.x = nx; b.z = nz; b.place(); P.pushing = true; if (Math.random() < .1) spawnBurst(b.x - ax * h, b.y + .1, b.z - az * h, 0xc8b89a, 2, 1.5, .08); }
+    }
+  }
+  Object.assign(b.plat, { x0: b.x - h, x1: b.x + h, z0: b.z - h, z1: b.z + h, y: b.y + b.s });
+  const onPlate = Math.hypot(b.x - s.plate.x, b.z - s.plate.z) < 1.3;
+  const heroOn = Math.hypot(P.pos.x - s.plate.x, P.pos.z - s.plate.z) < 1.4 && P.onGround;
+  s.plateMesh.position.y = groundH(s.plate.x, s.plate.z) + (onPlate ? -.05 : heroOn ? .04 : .1);
+  if (heroOn && !onPlate && !s.cageOpen && !s.plateHint) { s.plateHint = true; toast('The plate barely moves. You are not heavy enough.'); }
+  if (onPlate && !s.cageOpen) { s.cageOpen = true; SFX.reveal(); toast('The iron bars sink into the ground'); s.cageCols.forEach(c => c.off = true); G.known.weight = true; }
+  s.cageK = lerp(s.cageK, s.cageOpen ? 1 : 0, 1 - Math.exp(-1.5 * dt)); s.cage.position.y = s.y - s.cageK * 3.5;
+}
+// wind rings
+const RINGS = [];
+(function () {
+  const s = SH.wind, cx = WP.x, cz = (WP.z + s.z) / 2, R = 36;
+  for (let i = 1; i <= 6; i++) {
+    const ph = i / 6 * Math.PI * 1.05, x = cx + Math.sin(ph) * R, z = cz - Math.cos(ph) * R;
+    const y = Math.max(lerp(WP.top - 3, s.y + 6, i / 6), groundH(x, z) + 6);
+    const m = new THREE.Mesh(new THREE.TorusGeometry(2.8, .2, 8, 32), glowMat(0x9ff0ff)); m.position.set(x, y, z);
+    const nx = Math.cos(ph), nz = Math.sin(ph); m.lookAt(x + nx, y, z + nz); m.visible = false; scene.add(m);
+    RINGS.push({ x, y, z, m, got: false });
+  }
+})();
+
+/* ---------- trials ---------- */
+const BLADE_WAVES = [['blob', 'blob', 'blob', 'blob'], ['grub', 'grub', 'archer'], ['brute', 'grub', 'grub']];
+function startTrial(s) {
+  if (G.trial) return;
+  G.trial = { s, t: 0, wave: 0, left: s.id === 'sight' ? 50 : s.id === 'wind' ? 70 : 0, list: [] };
+  SFX.reveal(); banner(s.name, s.desc, 3);
+  if (s.id === 'blade') spawnWave();
+  if (s.id === 'sight') { s.crystals.forEach(c => { c.lit = false; c.mesh.material.color.setHex(0xa8d8ff); c.mesh.material.emissive.setHex(0x3a6aa0); }); toast('Use your bow (hold R) or reach them however you can'); }
+  if (s.id === 'wind') { RINGS.forEach(r => { r.got = false; r.m.visible = true; r.m.material.color.setHex(0x9ff0ff); }); toast('Climb the Wind Pillar and glide through every ring'); }
+}
+function spawnWave() {
+  const T = G.trial, s = T.s, list = BLADE_WAVES[T.wave];
+  T.list = list.map((ty, i) => { const a = i / list.length * TAU + T.wave; const e = spawnEnemy(ty, s.x + Math.cos(a) * 13, s.z + Math.sin(a) * 13, { trial: true, alertBoost: 4 }); e.state = 'alert'; e.alert.visible = true; return e; });
+  toast(`Wave ${T.wave + 1} of ${BLADE_WAVES.length}`);
+}
+function endTrial(fail) {
+  const T = G.trial; if (!T) return; G.trial = null; $('#trialbar').classList.add('hidden');
+  if (T.s.id === 'blade') T.list.forEach(e => { if (e.alive) killEnemy(e, true); });
+  if (T.s.id === 'wind') RINGS.forEach(r => r.m.visible = false);
+  if (T.s.id === 'sight' && fail) T.s.crystals.forEach(c => { c.lit = false; c.mesh.material.color.setHex(0x7a8aa8); c.mesh.material.emissive.setHex(0x223344); });
+  if (fail) { toast('The trial fades. Try again at the shrine.'); SFX.die(); }
+}
+function updateTrial(dt) {
+  const T = G.trial; if (!T) return; const s = T.s; T.t += dt;
+  const bar = $('#trialbar'); bar.classList.remove('hidden');
+  const dist = Math.hypot(P.pos.x - s.x, P.pos.z - s.z);
+  if (s.id === 'blade') {
+    bar.textContent = `${s.name} · Wave ${T.wave + 1}/${BLADE_WAVES.length}`;
+    if (dist > 48 || P.dead) return endTrial(true);
+    if (T.list.every(e => !e.alive)) { T.wave++; if (T.wave >= BLADE_WAVES.length) solveShrine(s); else spawnWave(); }
+  } else {
+    T.left -= dt; const n = s.id === 'sight' ? s.crystals.filter(c => c.lit).length + '/3 crystals' : RINGS.filter(r => r.got).length + '/6 rings';
+    bar.textContent = `${s.name} · ${n} · ${Math.ceil(T.left)}s`;
+    if (T.left <= 0 || P.dead) return endTrial(true);
+    if (s.id === 'wind') {
+      RINGS.forEach(r => { r.m.rotation.z += dt; if (!r.got && Math.hypot(P.pos.x - r.x, P.pos.y + 1 - r.y, P.pos.z - r.z) < 3) { r.got = true; r.m.material.color.setHex(0xffb060); SFX.ring(); P.sta = Math.min(P.maxSta, P.sta + 30); P.exhausted = false; spawnBurst(r.x, r.y, r.z, 0x9ff0ff, 24, 6, .1); } });
+      if (RINGS.every(r => r.got)) { RINGS.forEach(r => r.m.visible = false); solveShrine(s); }
+    }
+  }
+}
+
+/* ---------- camps: enemies, chests, crates ---------- */
+CAMPS.forEach((c, i) => {
+  c.enemies = [];
+  const n = c.brute ? 1 : 2 + (i % 2);
+  for (let k = 0; k < n; k++) { const a = k / n * TAU + i; c.enemies.push(spawnEnemy(k === 0 && i % 3 === 0 && !c.brute ? 'archer' : 'grub', c.x + Math.cos(a) * 4.5, c.z + Math.sin(a) * 4.5, { camp: c })); }
+  if (c.brute) c.enemies.push(spawnEnemy('brute', c.x + 3, c.z - 3, { camp: c }));
+  const content = c.satchel ? { kind: 'satchel' } : c.brute && i === 1 ? { kind: 'stamina' } : [{ kind: 'gems', val: 30 }, { kind: 'arrows', val: 12 }, { kind: 'gems', val: 50 }, { kind: 'potion' }][i % 4];
+  const a = i * 1.7 + 2.2, cx = c.x + Math.cos(a) * 7.5, cz = c.z + Math.sin(a) * 7.5;
+  c.chest = addChest('camp' + i, cx, cz, groundH(cx, cz), content, { camp: c });
+  if (G.chests['camp' + i]) c.cleared = true;
+  for (let k = 0; k < 2; k++) { const b = i * 2.3 + k * 2.5 + 1; addCrate(c.x + Math.cos(b) * 8.5, c.z + Math.sin(b) * 8.5); }
+  // campfire
+  const f = new THREE.Mesh(new THREE.ConeGeometry(.45, 1.1, 7), glowMat(0xff8a30)); f.position.set(c.x, c.y + .55, c.z); scene.add(f); c.fire = f;
+});
+RUINS.forEach((r, i) => { if (i % 2 === 0) { const a = i * 2.1, x = r.x + Math.cos(a) * 4, z = r.z + Math.sin(a) * 4; addChest('ruin' + i, x, z, groundH(x, z), [{ kind: 'gems', val: 20 }, { kind: 'arrows', val: 8 }, { kind: 'gems', val: 40 }, { kind: 'potion' }][(i / 2) % 4]); } else addCrate(r.x + 3, r.z - 3); });
+// roaming blobs
+seedN = 31337;
+for (let i = 0, tries = 0; i < 52 && tries < 2000; tries++) {
+  const a = sr(0, TAU), r = sr(70, 520), x = Math.cos(a) * r, z = Math.sin(a) * r, h = groundH(x, z), t = typeAt(x, z);
+  if (h < 2 || t === 5 || t === 7 || t === 3 || Math.hypot(x - VILLAGE.x, z - VILLAGE.z) < 95 || Math.hypot(x - ARENA.x, z - ARENA.z) < 45) continue;
+  spawnEnemy('blob', x, z); if (srand() < .4) spawnEnemy('blob', x + 2.5, z + 1.5); i++;
+}
+
+/* ---------- Ember Spire barrier ---------- */
+const barrierMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 }, a: { value: 1 } },
+  vertexShader: 'varying vec3 vN;varying vec3 vV;varying vec3 vP;void main(){vec4 w=modelMatrix*vec4(position,1.);vP=position;vN=normalize(mat3(modelMatrix)*normal);vV=normalize(cameraPosition-w.xyz);gl_Position=projectionMatrix*viewMatrix*w;}',
+  fragmentShader: 'uniform float t,a;varying vec3 vN;varying vec3 vV;varying vec3 vP;void main(){float f=pow(1.-abs(dot(vN,vV)),2.5);float hx=step(.92,fract(vP.y*.35+t*.15))*.5+step(.96,fract(atan(vP.z,vP.x)*6.+t*.1))*.4;gl_FragColor=vec4(vec3(1.,.5,.18)*(f*.9+hx*.25+.04),1.)*a;}'
+});
+const barrier = new THREE.Mesh(new THREE.SphereGeometry(32, 48, 24, 0, TAU, 0, Math.PI / 2), barrierMat); barrier.position.set(ARENA.x, ARENA.y - 2, ARENA.z); scene.add(barrier);
+const emberFlame = new THREE.Mesh(new THREE.SphereGeometry(2.4, 16, 12), glowMat(0x5a3a2a)); emberFlame.position.set(0, groundH(0, -112) + 64, -112); scene.add(emberFlame);
+G.barrier = { down: false, k: 1 };
+async function bossIntro() {
+  G.barrier.down = true; G.cine = true; document.body.classList.add('cine'); if (P.lock) setLock(null); if (P.aim) aimEnd(false);
+  P.vel.set(0, 0, 0); P.gliding = false;
+  const t0 = G.time0;
+  G.cineCam = dt => { const k = Math.min(1, (G.time0 - t0) / 5); camera.position.set(ARENA.x + Math.sin(k * 1.2) * 30, ARENA.y + 8 + k * 4, ARENA.z + 28 - k * 6); camera.lookAt(ARENA.x, ARENA.y + 5 - k * 1, ARENA.z - 14); };
+  SFX.boom();
+  await wait(1200); spawnBoss(); banner('The Hollow Warden', 'Thief of the Ember', 3.5);
+  await wait(3800);
+  G.cine = false; G.cineCam = null; document.body.classList.remove('cine'); G.arenaLock = true;
+  const d = Math.hypot(P.pos.x - ARENA.x, P.pos.z - ARENA.z); if (d > 26) { P.pos.x = ARENA.x + (P.pos.x - ARENA.x) / d * 24; P.pos.z = ARENA.z + (P.pos.z - ARENA.z) / d * 24; P.pos.y = getFloor(P.pos.x, P.pos.z); }
+}
+async function onBossDefeated() {
+  G.bossDone = true; G.quest.main = 3; G.arenaLock = false; G.warm = 1; G.checkpoint = 'village';
+  emberFlame.material.color.setHex(0xffa040); spawnBurst(0, emberFlame.position.y, -112, 0xffd080, 80, 18, .25, { grav: -1 });
+  ENEMIES.filter(e => e.trial && e.alive).forEach(e => killEnemy(e, true));
+  saveGame(); await wait(2500);
+  const s = G.stats; $('#wstats').innerHTML = `<div><b>${fmtTime(s.play)}</b>played</div><div><b>${s.kills}</b>foes defeated</div><div><b>${s.deaths}</b>falls</div><div><b>${lanternCount()}/15</b>lanterns</div>`;
+  $('#win').classList.remove('hidden'); G.paused = true; if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); }
+}
+$('#wcont').onclick = () => { $('#win').classList.add('hidden'); G.paused = false; tryLock(); };
+const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h}h ${m}m` : `${m}m`; };
+
+/* ---------- NPC talk ---------- */
+addInter({ x: NPCSPOTS.maren.x, z: NPCSPOTS.maren.z, y: VY + 1, r: 3, label: () => 'Talk to Elder Maren', act: talkMaren });
+addInter({ x: NPCSPOTS.pip.x, z: NPCSPOTS.pip.z, y: VY + 1, r: 3, label: () => 'Talk to Pip', act: talkPip });
+addInter({ x: VILLAGE.x - 4, z: VILLAGE.z + 12, y: VY + 1, r: 2.6, label: () => 'Rest at the hearthstone', act: () => { P.hp = P.maxHp; P.sta = P.maxSta; G.checkpoint = 'village'; SFX.heart(); toast('Health restored · checkpoint set'); saveGame(); } });
+async function talkMaren() {
+  const q = G.quest;
+  if (q.main === 0) {
+    await say('Elder Maren', [
+      'Ah, you\'re awake. The fever finally broke.',
+      'Look around you, child. The grass greys at the edges and the nights grow longer. <em>The Ember is fading.</em>',
+      'For a thousand years it burned atop the Spire and kept these wilds alive. Now something hollow sits there, drinking its light.',
+      'Four shrines still hold <em>shards of the Ember</em>. Gather all four, and the barrier around the Spire will let you pass.',
+      'You\'ll need a way to cross this land. Here, take my old sailcloth.'
+    ]);
+    HAS.glider = true; await showGet('glider', 'Windsail', 'Jump, then press Jump again in the air to glide. Gliding uses stamina.');
+    await say('Elder Maren', [
+      'Climb the <em>watchtowers</em> to see the land from above. The nearest shrine lies west, in <em>Thornwood</em>.',
+      'And if you happen upon any old <em>festival lanterns</em> out there, take them. I\'d love to see them lit again.',
+      'Go carefully. The hollow creatures are bolder at night.'
+    ]);
+    q.main = 1; q.lant = 1; G.known.blade = true; saveGame(); return;
+  }
+  if (q.main === 3) {
+    await say('Elder Maren', ['You did it... I can feel warmth in these old bones again.', 'Listen. Birdsong. I had forgotten what it sounded like.', 'Take this. It\'s not much, but you earned every gem of it.']);
+    G.gems += 500; bumpGems(); toast('+500 gems'); q.main = 4; saveGame(); return;
+  }
+  const n = lanternCount(), lines = [];
+  const R = G.rewards;
+  if (n >= 5 && !R.l5) { R.l5 = 1; lines.push(`Five lanterns already! Here, for your trouble.`); G.gems += 100; toast('+100 gems'); }
+  if (n >= 10 && !R.l10) { R.l10 = 1; lines.push('Ten! My late husband made quivers. Take his best one.'); await say('Elder Maren', lines.splice(0)); G.maxArrows = 50; G.arrows = 50; await showGet('quiver', 'Great Quiver', 'You can now carry 50 arrows.'); }
+  if (n >= 15 && !R.l15) { R.l15 = 1; await say('Elder Maren', ['Every last lantern... the festival square will glow again. Hold still, child.']); P.maxHp += 4; P.hp = P.maxHp; await showGet('heart', 'Heart Container', 'Maren\'s blessing. You gain one more heart.'); }
+  if (lines.length) await say('Elder Maren', lines);
+  const tips = q.main === 2 ? ['The barrier answers to the shards now. Go to the <em>Ember Spire</em>, north of here. Be ready.'] :
+    [`You carry <em>${G.shards} of 4</em> shards. ${G.shards === 0 ? 'Thornwood lies to the west.' : 'The watchtowers will show you where the others rest.'}`,
+     n < 15 ? `Lanterns found: <em>${n}/15</em>. I have something for you at five, ten and fifteen.` : 'Thank you for the lanterns, truly.'];
+  await say('Elder Maren', tips);
+}
+async function talkPip() {
+  const q = G.quest;
+  if (!q.pipMet) { q.pipMet = 1; await say('Pip', ['Welcome to <em>Pip\'s Provisions</em>! Arrows, tonics, the finest goods in Meadowrest.', '...Also the only goods in Meadowrest. Times are hard.']); }
+  if (q.pip === 0) {
+    const k = await say('Pip', ['Say, you look handy with a blade. Those horned grubbers raided my cart and ran off with my <em>satchel</em>.', 'They camp in Thornwood, just north of the old watchtower. Get it back and I\'ll pay you well.'], ['I\'ll get it back', 'Maybe later']);
+    if (k === 0) { q.pip = G.satchel ? 2 : 1; toast('New quest: Pip\'s Satchel'); saveGame(); }
+  }
+  if (q.pip === 2 && G.satchel) {
+    await say('Pip', ['My satchel! And my lucky spoon is still in it! Here, take this, friend.']);
+    G.satchel = false; q.pip = 3; G.gems += 150; G.arrows = Math.min(G.maxArrows, G.arrows + 10); bumpGems(); toast('+150 gems · +10 arrows'); SFX.chest(); saveGame();
+  }
+  for (;;) {
+    const k = await say('Pip', [`What'll it be? You have <em>${G.gems} gems</em>.`], ['10 arrows · 20 gems', 'Red Tonic · 40 gems', 'Nothing, thanks']);
+    if (k === 0) { if (G.arrows >= G.maxArrows) toast('Your quiver is full'); else if (G.gems < 20) toast('Not enough gems'); else { G.gems -= 20; G.arrows = Math.min(G.maxArrows, G.arrows + 10); SFX.gem(); toast('+10 arrows'); } }
+    else if (k === 1) { if (G.potions >= 5) toast('You can carry 5 tonics'); else if (G.gems < 40) toast('Not enough gems'); else { G.gems -= 40; G.potions++; SFX.gem(); toast('+1 Red Tonic'); } }
+    else break;
+  }
+  saveGame();
+}
+function drinkPotion() { if (!canAct() || G.potions <= 0) { if (G.potions <= 0) toast('No tonics left'); return; } if (P.hp >= P.maxHp) { toast('Already at full health'); return; } G.potions--; P.hp = Math.min(P.maxHp, P.hp + 12); SFX.heart(); spawnBurst(P.pos.x, P.pos.y + 1, P.pos.z, 0xff8090, 16, 3, .08, { grav: -3 }); }
+
+/* ---------- objectives ---------- */
+function objective() {
+  const q = G.quest;
+  if (q.main === 0) return { title: 'The Fading Ember', text: 'Speak with Elder Maren', x: NPCSPOTS.maren.x, z: NPCSPOTS.maren.z };
+  if (q.main === 1) {
+    if (G.trial) return { title: G.trial.s.name, text: G.trial.s.desc, x: G.trial.s.x, z: G.trial.s.z };
+    let best = null, bd = 1e9;
+    for (const s of SHRINES) { if (G.shrines[s.id] || !G.known[s.id]) continue; const d = Math.hypot(s.x - P.pos.x, s.z - P.pos.z); if (d < bd) { bd = d; best = s; } }
+    if (best) return { title: 'The Fading Ember', text: `${best.solved ? 'Claim the shard at' : 'Visit'} the ${best.name} · ${G.shards}/4`, x: best.x, z: best.z };
+    let bt = null; bd = 1e9; for (const t of TOWERS) { if (G.towers[t.id]) continue; const d = Math.hypot(t.x - P.pos.x, t.z - P.pos.z); if (d < bd) { bd = d; bt = t; } }
+    if (bt) return { title: 'The Fading Ember', text: `Climb ${bt.name} to find more shrines · ${G.shards}/4`, x: bt.x, z: bt.z };
+    return { title: 'The Fading Ember', text: `Explore to find the remaining shrines · ${G.shards}/4` };
+  }
+  if (q.main === 2) return { title: 'The Ember Spire', text: 'Defeat the Hollow Warden', x: ARENA.x, z: ARENA.z };
+  if (q.main === 3) return { title: 'Homecoming', text: 'Return to Elder Maren', x: NPCSPOTS.maren.x, z: NPCSPOTS.maren.z };
+  if (q.pip === 1) return { title: 'Pip\'s Satchel', text: 'Raid the grubber camp in Thornwood', x: CAMPS[2].x, z: CAMPS[2].z };
+  if (q.pip === 2) return { title: 'Pip\'s Satchel', text: 'Return the satchel to Pip', x: NPCSPOTS.pip.x, z: NPCSPOTS.pip.z };
+  return { title: 'Free roam', text: `Lanterns ${lanternCount()}/15 · chests ${Object.keys(G.chests).length}/${CHESTS.length}` };
+}
+
+/* ---------- fog of war ---------- */
+const FOGN = 96, FOG = new Uint8Array(FOGN * FOGN);
+const fogCanvas = document.createElement('canvas'); fogCanvas.width = fogCanvas.height = MAPN;
+const fctx = fogCanvas.getContext('2d');
+function resetFog() { fctx.globalCompositeOperation = 'source-over'; fctx.fillStyle = '#d8cdb0'; fctx.fillRect(0, 0, MAPN, MAPN); fctx.globalAlpha = .1; for (let i = 0; i < 1800; i++) { fctx.fillStyle = Math.random() < .5 ? '#b9ab8a' : '#efe6cf'; fctx.fillRect(Math.random() * MAPN, Math.random() * MAPN, 2, 2); } fctx.globalAlpha = 1; }
+resetFog();
+function fogHole(x, z, r) { const [mx, my] = w2m(x, z); const mr = r / WS * MAPN; fctx.globalCompositeOperation = 'destination-out'; const g = fctx.createRadialGradient(mx, my, mr * .55, mx, my, mr); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)'); fctx.fillStyle = g; fctx.beginPath(); fctx.arc(mx, my, mr, 0, TAU); fctx.fill(); fctx.globalCompositeOperation = 'source-over'; }
+function revealFog(x, z, r, big) {
+  const c = WS / FOGN; let changed = false;
+  for (let j = Math.floor((z - r + HALF) / c); j <= Math.floor((z + r + HALF) / c); j++) for (let i = Math.floor((x - r + HALF) / c); i <= Math.floor((x + r + HALF) / c); i++) {
+    if (i < 0 || j < 0 || i >= FOGN || j >= FOGN) continue; const cx = -HALF + (i + .5) * c, cz = -HALF + (j + .5) * c;
+    if (Math.hypot(cx - x, cz - z) < r && !FOG[j * FOGN + i]) { FOG[j * FOGN + i] = 1; changed = true; }
+  }
+  if (changed || big) fogHole(x, z, r);
+}
+function fogFromStr(s) { resetFog(); FOG.fill(0); if (!s) return; const b = atob(s); const c = WS / FOGN; for (let i = 0; i < FOG.length; i++) { if ((b.charCodeAt(i >> 3) >> (i & 7)) & 1) { FOG[i] = 1; fogHole(-HALF + ((i % FOGN) + .5) * c, -HALF + (Math.floor(i / FOGN) + .5) * c, c * 1.15); } } }
+function fogToStr() { const bytes = new Uint8Array(Math.ceil(FOG.length / 8)); for (let i = 0; i < FOG.length; i++) if (FOG[i]) bytes[i >> 3] |= 1 << (i & 7); let s = ''; bytes.forEach(b => s += String.fromCharCode(b)); return btoa(s); }
+
+/* ---------- save / load ---------- */
+function saveGame() {
+  if (!G.started) return;
+  store.set(SAVE, { v: 1, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, hp: P.hp, maxHp: P.maxHp, maxSta: P.maxSta, gems: G.gems, arrows: G.arrows, maxArrows: G.maxArrows, potions: G.potions, shards: G.shards, glider: HAS.glider, satchel: G.satchel,
+    quest: G.quest, shrines: G.shrines, towers: G.towers, chests: G.chests, lanterns: G.lanterns, rewards: G.rewards, known: G.known, checkpoint: G.checkpoint, clock: G.clock, day: G.day, stats: G.stats, fog: fogToStr(), bossDone: G.bossDone, warm: G.warm, cuts: null });
+}
+function loadGame(d) {
+  P.pos.set(...d.pos); P.yaw = d.yaw; P.maxHp = d.maxHp; P.hp = Math.max(4, d.hp); P.maxSta = d.maxSta; P.sta = P.maxSta;
+  Object.assign(G, { gems: d.gems, arrows: d.arrows, maxArrows: d.maxArrows, potions: d.potions, shards: d.shards, satchel: d.satchel, quest: d.quest, shrines: d.shrines, towers: d.towers, chests: d.chests, lanterns: d.lanterns, rewards: d.rewards || {}, known: d.known || {}, checkpoint: d.checkpoint, clock: d.clock, day: d.day, stats: d.stats, bossDone: d.bossDone, warm: d.warm || 0 });
+  HAS.glider = !!d.glider; fogFromStr(d.fog);
+  applyWorldState();
+}
+function applyWorldState() {
+  CHESTS.forEach(c => { c.opened = !!G.chests[c.id]; c.lid.rotation.x = c.opened ? -1.9 : 0; if (c.camp && c.opened) c.locked = false; });
+  LANTERNS.forEach(L => { L.got = !!G.lanterns[L.id]; L.g.visible = !L.got; L.g.userData.gone = L.got; });
+  TOWERS.forEach(t => t.crystal.material.color.setHex(G.towers[t.id] ? 0x6fe8ff : 0x6a7a8a));
+  SHRINES.forEach(s => { const d = !!G.shrines[s.id]; s.rune.material.color.setHex(d ? 0x6fd0ff : 0xff8a3d); s.gem.material.color.setHex(d ? 0x6fd0ff : 0xff8a3d); s.solved = false; s.orb.visible = false; });
+  if (G.shrines.weight) { SH.weight.cageOpen = true; SH.weight.cageCols.forEach(c => c.off = true); }
+  if (G.bossDone) { G.barrier.down = true; emberFlame.material.color.setHex(0xffa040); }
+}
+function checkpointPos() {
+  const id = G.checkpoint;
+  if (id === 'village' || !id) return { x: VILLAGE.x - 4, z: VILLAGE.z + 15 };
+  const s = SH[id]; if (s) return { x: s.x + 4, z: s.z + 4 };
+  const t = TOWERS.find(t => t.id === id); if (t) return { x: t.x, z: t.z + 6 };
+  return { x: VILLAGE.x, z: VILLAGE.z + 15 };
+}
+function teleport(x, z) { P.pos.set(x, getFloor(x, z, groundH(x, z) + 1) + .1, z); P.vel.set(0, 0, 0); P.lastSafe.copy(P.pos); CAM.tgt.set(x, P.pos.y + 1.5, z); grassC.x = 1e9; rebuildGrass(true); }
+
+/* ---------- death / respawn ---------- */
+function showOver() { $('#over').classList.remove('hidden'); if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); } }
+$('#revive').onclick = async () => {
+  $('#over').classList.add('hidden'); await fade(true);
+  if (G.trial) endTrial(true);
+  if (BOSS) { scene.remove(BOSS.g); ENEMIES.splice(ENEMIES.indexOf(BOSS), 1); BOSS = null; $('#bossbar').classList.add('hidden'); G.barrier.down = false; G.arenaLock = false; waveMesh.visible = false; ENEMIES.filter(e => e.trial && e.alive).forEach(e => killEnemy(e, true)); }
+  for (const p of PROJ) scene.remove(p.mesh); PROJ.length = 0;
+  ENEMIES.forEach(e => { if (e.alive && e.state !== 'idle') { e.state = 'return'; e.st = 0; } });
+  P.dead = false; P.hp = P.maxHp; P.sta = P.maxSta; P.exhausted = false; P.iframe = 2; cur.rootX = 0; POSE.rootX = 0;
+  const c = checkpointPos(); teleport(c.x, c.z); saveGame();
+  await fade(false); tryLock();
+};
+
+/* ---------- world animation ---------- */
+let wispT = 0;
+function updateWorld(dt) {
+  const t = G.time0;
+  SHRINES.forEach(s => { s.gem.rotation.y += dt; s.gem.position.y = s.y + 2.1 + Math.sin(t * 2) * .1; if (s.orb.visible) { s.orb.position.y = s.y + 2.6 + Math.sin(t * 2.5) * .15; s.orb.scale.setScalar(1 + Math.sin(t * 6) * .06); if (Math.random() < .3) PART.spawn({ x: s.x + rand(-1, 1), y: s.y + 2, z: s.z + rand(-1, 1), vx: 0, vy: 1.5, vz: 0, life: 1, size: .07, col: 0xffc070, grav: 0 }); } s.rune.material.opacity = 1; });
+  TOWERS.forEach(tw => { tw.crystal.rotation.y += dt * .8; tw.crystal.position.y = tw.top + 2.4 + Math.sin(t * 1.5 + tw.x) * .12; });
+  LANTERNS.forEach(L => { if (!L.got) L.lan.rotation.z = Math.sin(t * 1.4 + L.x) * .12; });
+  CAMPS.forEach(c => { if (!c.fire) return; c.fire.scale.set(1 + Math.sin(t * 13 + c.x) * .12, 1 + Math.sin(t * 17 + c.z) * .2, 1 + Math.cos(t * 11) * .12); if (Math.random() < dt * 8 && Math.hypot(P.pos.x - c.x, P.pos.z - c.z) < 60) PART.spawn({ x: c.x + rand(-.3, .3), y: c.y + 1, z: c.z + rand(-.3, .3), vx: rand(-.3, .3), vy: rand(1.5, 3), vz: rand(-.3, .3), life: rand(.5, 1), size: .07, col: 0xffb050, grav: 0 }); });
+  for (const id in NPCS) { const n = NPCS[id]; const d = Math.hypot(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z); const want = d < 8 ? angDiff(n.g.rotation.y, Math.atan2(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z)) : 0; n.head.rotation.y = lerp(n.head.rotation.y, clamp(want, -1, 1), 1 - Math.exp(-4 * dt)); n.g.children[0].scale.y = 1 + Math.sin(t * 2 + n.g.position.x) * .015; }
+  const showQ = G.quest.main === 0 || G.quest.main === 3 ? NPCS.maren : (G.quest.pip === 2 ? NPCS.pip : null);
+  questMark.visible = !!showQ; if (showQ) questMark.position.set(showQ.g.position.x, showQ.g.position.y + 2.5 + Math.sin(t * 3) * .1, showQ.g.position.z);
+  updateBlock(dt);
+  // barrier
+  if (!G.barrier.down) { barrierMat.uniforms.a.value = lerp(barrierMat.uniforms.a.value, G.shards >= 4 ? 1.3 : .8, .05); if (G.shards >= 4 && !G.bossDone && Math.hypot(P.pos.x - ARENA.x, P.pos.z - ARENA.z) < 36 && !BOSS) bossIntro(); }
+  else barrierMat.uniforms.a.value = Math.max(0, barrierMat.uniforms.a.value - dt * .6);
+  barrier.visible = barrierMat.uniforms.a.value > .01; barrierMat.uniforms.t.value = t;
+  emberFlame.scale.setScalar(1 + Math.sin(t * 3) * .05);
+  // fog reveal + region
+  if (Math.floor(t * 2) !== Math.floor((t - dt) * 2)) {
+    cullVeg(camera.position.x, camera.position.z);
+    const pr = gfx.view > 500 ? 150 : 110; for (const g of PROPS) g.visible = Math.hypot(g.position.x - P.pos.x, g.position.z - P.pos.z) < pr && !g.userData.gone;
+    revealFog(P.pos.x, P.pos.z, 55);
+    SHRINES.forEach(s => { if (!G.known[s.id] && Math.hypot(s.x - P.pos.x, s.z - P.pos.z) < 70) { G.known[s.id] = true; toast(`Discovered: ${s.name}`); } });
+    const r = regionAt(P.pos.x, P.pos.z);
+    if (r !== G.region) { const last = G.regionSeen && G.regionSeen[r.id]; G.regionSeen = G.regionSeen || {}; if (G.region && (!last || t - last > 60) && !G.cine) banner(r.name, r.sub); G.regionSeen[r.id] = t; G.region = r; }
+  }
+  // night wisps
+  wispT -= dt;
+  if (wispT < 0) {
+    wispT = 4; const wisps = ENEMIES.filter(e => e.type === 'wisp' && e.alive && !e.trial);
+    if (isNight() && wisps.length < 3 && Math.random() < .4 && Math.hypot(P.pos.x - VILLAGE.x, P.pos.z - VILLAGE.z) > 110 && !G.trial) { const a = rand(0, TAU), x = P.pos.x + Math.cos(a) * 34, z = P.pos.z + Math.sin(a) * 34; if (groundH(x, z) > 1) spawnEnemy('wisp', x, z); }
+    if (!isNight()) wisps.forEach(e => { spawnBurst(e.x, e.y + 1, e.z, 0xb07cff, 10, 2, .1); killEnemy(e, true); });
+  }
+}
+
+/* ---------- sky / day-night ---------- */
+const SKYC = { dayTop: C(0x3f86d6), dayHor: C(0xcfe3ee), setTop: C(0x4b5fa8), setHor: C(0xffa774), nTop: C(0x060b22), nHor: C(0x1b2846) };
+const _sd = new V3(), _md = new V3();
+function updateSky(dt) {
+  const h = G.clock % 24, a = (h - 6) / 12 * Math.PI;
+  _sd.set(Math.cos(a) * .85, Math.sin(a), .35).normalize(); _md.copy(_sd).negate(); _md.y = Math.abs(_md.y) * .9 + .15; _md.normalize();
+  const el = _sd.y, dayK = smooth(-.08, .22, el), dusk = clamp(1 - Math.abs(el - .02) / .22, 0, 1);
+  const top = _c.copy(SKYC.nTop).lerp(SKYC.dayTop, dayK).lerp(SKYC.setTop, dusk * .55);
+  const hor = _c2.copy(SKYC.nHor).lerp(SKYC.dayHor, dayK).lerp(SKYC.setHor, dusk * .75);
+  if (G.warm) { top.offsetHSL(0, .05, 0); hor.lerp(C(0xffe6c8), .12 * dayK); }
+  skyU.top.value.copy(top); skyU.hor.value.copy(hor); skyU.sunDir.value.copy(_sd); skyU.moonDir.value.copy(_md);
+  skyU.sunCol.value.setRGB(1, .75 + dayK * .2, .45 + dayK * .4).multiplyScalar(smooth(-.1, .05, el));
+  scene.fog.color.copy(hor); renderer.setClearColor(hor);
+  const ldir = dayK > .02 ? _sd : _md;
+  sun.position.set(P.pos.x + ldir.x * 120, P.pos.y + ldir.y * 120, P.pos.z + ldir.z * 120); sun.target.position.copy(P.pos);
+  sun.intensity = dayK * .82 + (1 - dayK) * .26; sun.color.setRGB(1, .8 + dayK * .15 - dusk * .1, .65 + dayK * .3 - dusk * .2).lerp(C(0x9fb8ff), 1 - dayK);
+  hemi.intensity = .2 + dayK * .3; hemi.color.setRGB(.85 + .15 * dayK, .9 + .1 * dayK, 1); hemi.groundColor.setHex(dayK > .5 ? 0x6b7a4a : 0x2a3040);
+  amb.intensity = .06 + (1 - dayK) * .1; amb.color.setHex(dayK > .5 ? 0xffffff : 0x8aa0ff);
+  stars.material.opacity = clamp(1 - dayK * 1.6, 0, 1) * .9;
+  scene.fog.near = isNight() ? 30 : 60; scene.fog.far = gfx.view * (isNight() ? .7 : 1);
+  if (bloomPass) { bloomPass.strength = .26 + (1 - dayK) * .3; bloomPass.threshold = .9 - (1 - dayK) * .25; }
+  if (gradePass) { gradePass.uniforms.sat.value = 1.06 + G.warm * .06; gradePass.uniforms.warm.value = G.warm + dusk * .5; }
+  sky.position.copy(camera.position); stars.position.copy(camera.position);
+  return dayK;
+}
+
+/* ---------- HUD ---------- */
+const heartSVG = (fill) => `<svg viewBox="0 0 24 24"><path d="M12 21.6C5 16.6 1.5 13 1.5 8.6 1.5 5.4 4 3 7 3c2 0 3.8 1 5 2.8C13.2 4 15 3 17 3c3 0 5.5 2.4 5.5 5.6 0 4.4-3.5 8-10.5 13z" fill="${fill}" stroke="#14110d" stroke-width="1.6"/></svg>`;
+let hudHP = '';
+const miniCtx = $('#mini').getContext('2d');
+let miniT = 0;
+function updateHUD(dt) {
+  if (!G.started) return;
+  const key = P.hp + '/' + P.maxHp;
+  if (key !== hudHP) {
+    hudHP = key; const n = P.maxHp / 4; let h = '';
+    for (let i = 0; i < n; i++) { const f = clamp(P.hp - i * 4, 0, 4) / 4; h += `<div class="hrt${P.hp <= 4 && f > 0 ? ' pulse' : ''}">${heartSVG('#3a1c1a')}<div class="f" style="width:${f * 100}%">${heartSVG('#e8424a')}</div></div>`; }
+    $('#hearts').innerHTML = h;
+  }
+  $('#gems').textContent = G.gems; $('#arrows').textContent = G.arrows + '/' + G.maxArrows; $('#pots').textContent = G.potions;
+  $$('#shardsHud i').forEach((el, i) => el.classList.toggle('on', i < G.shards));
+  // stamina wheel
+  const st = $('#stam'), show = (P.sta < P.maxSta - .5 || P.exhausted) && !P.dead;
+  st.style.opacity = show ? 1 : 0;
+  if (show) {
+    const v = new V3(P.pos.x, P.pos.y + 1.7, P.pos.z).project(camera); const R = 18 * Math.min(1.6, P.maxSta / 100);
+    st.style.left = ((v.x + 1) / 2 * innerWidth + 46) + 'px'; st.style.top = ((1 - v.y) / 2 * innerHeight - 10) + 'px';
+    const c = $('#stamC'), circ = 2 * Math.PI * 18; c.setAttribute('stroke-dasharray', circ); c.setAttribute('stroke-dashoffset', circ * (1 - P.sta / P.maxSta));
+    c.setAttribute('stroke', P.exhausted ? '#e0483e' : P.sta < P.maxSta * .25 ? '#f0c23a' : '#9be36b');
+    st.style.width = st.style.height = (46 * Math.min(1.5, P.maxSta / 100)) + 'px';
+  }
+  // lock reticle
+  if (P.lock && P.lock.alive) { const v = P.lock.pos.clone().project(camera); const r = $('#lockret'); r.style.left = ((v.x + 1) / 2 * innerWidth) + 'px'; r.style.top = ((1 - v.y) / 2 * innerHeight) + 'px'; }
+  $('#cross').classList.toggle('hidden', !P.aim);
+  // clock
+  const h = G.clock % 24, hh = Math.floor(h), mm = Math.floor((h - hh) * 60 / 10) * 10;
+  const night = isNight();
+  $('#clock').innerHTML = `${night ? '<svg viewBox="0 0 20 20"><path d="M14 3a8 8 0 100 14A7 7 0 0114 3z" fill="#dfe6ff"/></svg>' : '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4.5" fill="#ffd36a"/><g stroke="#ffd36a" stroke-width="2"><path d="M10 1v3M10 16v3M1 10h3M16 10h3M3.6 3.6l2 2M14.4 14.4l2 2M3.6 16.4l2-2M14.4 5.6l2-2"/></g></svg>'} Day ${G.day} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  // objective
+  const o = objective(); const oh = `<b>${o.title}</b><span class="d">${o.text}</span>`; if ($('#obj').innerHTML !== oh) $('#obj').innerHTML = oh;
+  // prompt
+  const it = nearestInter(); G.inter = it;
+  const pr = $('#prompt'), tu = $('#tUse');
+  if (it && canAct()) { const txt = it.label(); pr.innerHTML = `<kbd>E</kbd>${txt}`; pr.classList.remove('hidden'); tu.style.display = 'grid'; tu.textContent = txt.length > 9 ? 'Use' : txt; }
+  else { pr.classList.add('hidden'); tu.style.display = 'none'; }
+  // minimap
+  miniT -= dt; if (miniT < 0) { miniT = .08; drawMini(o); }
+}
+function nearestInter() {
+  if (!canAct() || !P.onGround && !P.swim) return null;
+  let best = null, bd = 1e9;
+  for (const it of INTER) { const d = Math.hypot(P.pos.x - it.x, P.pos.z - it.z); if (d > it.r || Math.abs(P.pos.y + 1 - it.y) > 3) continue; const l = it.label(); if (!l) continue; if (d < bd) { bd = d; best = it; } }
+  return best;
+}
+async function interact() { if (G.dialog) { if (GETRES) GETRES(); else dlgNext(); return; } const it = G.inter; if (!it || !canAct() || G.script) return; G.script = true; try { await it.act(); } finally { G.script = false; } }
+function drawIcon(ctx, kind, x, y, s, done) {
+  ctx.save(); ctx.translate(x, y); ctx.lineWidth = 1.6; ctx.strokeStyle = '#14110d';
+  if (kind === 'shrine') { ctx.fillStyle = done ? '#6fd0ff' : '#ff8a3d'; ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * .7, 0); ctx.lineTo(0, s); ctx.lineTo(-s * .7, 0); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  else if (kind === 'tower') { ctx.fillStyle = done ? '#6fe8ff' : '#efe6cf'; ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * .7, s * .8); ctx.lineTo(-s * .7, s * .8); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  else if (kind === 'village') { ctx.fillStyle = '#efe6cf'; ctx.beginPath(); ctx.moveTo(-s * .8, 0); ctx.lineTo(0, -s * .8); ctx.lineTo(s * .8, 0); ctx.lineTo(s * .6, 0); ctx.lineTo(s * .6, s * .7); ctx.lineTo(-s * .6, s * .7); ctx.lineTo(-s * .6, 0); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  else if (kind === 'spire') { ctx.fillStyle = G.bossDone ? '#ffd080' : '#c4361f'; ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = i / 10 * TAU - Math.PI / 2, r = i % 2 ? s * .45 : s; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  else if (kind === 'goal') { ctx.fillStyle = '#ffd23a'; ctx.beginPath(); ctx.arc(0, 0, s * .55, 0, TAU); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#14110d'; ctx.fillRect(-1, -s * .35, 2, s * .4); ctx.fillRect(-1, s * .15, 2, 2); }
+  else if (kind === 'camp') { ctx.strokeStyle = '#a3302a'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(-s * .5, -s * .5); ctx.lineTo(s * .5, s * .5); ctx.moveTo(s * .5, -s * .5); ctx.lineTo(-s * .5, s * .5); ctx.stroke(); }
+  ctx.restore();
+}
+function mapMarkers(ctx, toXY, s, inView) {
+  CAMPS.forEach(c => { if (c.cleared || !FOG[Math.floor((c.z + HALF) / (WS / FOGN)) * FOGN + Math.floor((c.x + HALF) / (WS / FOGN))]) return; const [x, y] = toXY(c.x, c.z); if (inView(x, y)) drawIcon(ctx, 'camp', x, y, s * .8); });
+  const [vx, vy] = toXY(VILLAGE.x, VILLAGE.z); if (inView(vx, vy)) drawIcon(ctx, 'village', vx, vy, s);
+  const [ax, ay] = toXY(0, -100); if (inView(ax, ay)) drawIcon(ctx, 'spire', ax, ay, s * 1.2);
+  TOWERS.forEach(t => { const [x, y] = toXY(t.x, t.z); if (inView(x, y)) drawIcon(ctx, 'tower', x, y, s, G.towers[t.id]); });
+  SHRINES.forEach(sh => { if (!G.known[sh.id]) return; const [x, y] = toXY(sh.x, sh.z); if (inView(x, y)) drawIcon(ctx, 'shrine', x, y, s, G.shrines[sh.id]); });
+}
+function drawMini(o) {
+  const ctx = miniCtx, W = 200, sc = 1.0; // px per meter
+  ctx.save(); ctx.clearRect(0, 0, W, W); ctx.beginPath(); ctx.arc(W / 2, W / 2, W / 2, 0, TAU); ctx.clip();
+  const span = W / sc, k = MAPN / WS, sx = (P.pos.x + HALF - span / 2) * k, sy = (P.pos.z + HALF - span / 2) * k;
+  ctx.fillStyle = '#8fb8c4'; ctx.fillRect(0, 0, W, W);
+  ctx.drawImage(mapCanvas, sx, sy, span * k, span * k, 0, 0, W, W);
+  ctx.drawImage(fogCanvas, sx, sy, span * k, span * k, 0, 0, W, W);
+  const toXY = (x, z) => [W / 2 + (x - P.pos.x) * sc, W / 2 + (z - P.pos.z) * sc], inV = (x, y) => Math.hypot(x - W / 2, y - W / 2) < W / 2 - 4;
+  mapMarkers(ctx, toXY, 9, inV);
+  ENEMIES.forEach(e => { if (!e.alive || !['chase', 'windup', 'attack', 'alert'].includes(e.state)) return; const [x, y] = toXY(e.x, e.z); if (inV(x, y)) { ctx.fillStyle = '#e0483e'; ctx.beginPath(); ctx.arc(x, y, 3, 0, TAU); ctx.fill(); } });
+  if (o.x !== undefined) { let [x, y] = toXY(o.x, o.z); const dx = x - W / 2, dy = y - W / 2, d = Math.hypot(dx, dy); if (d > W / 2 - 12) { x = W / 2 + dx / d * (W / 2 - 12); y = W / 2 + dy / d * (W / 2 - 12); } drawIcon(ctx, 'goal', x, y, 13); }
+  // camera cone + player
+  ctx.translate(W / 2, W / 2);
+  ctx.save(); ctx.rotate(-CAM.yaw + Math.PI); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 46, -Math.PI / 2 - .5, -Math.PI / 2 + .5); ctx.closePath(); ctx.fill(); ctx.restore();
+  ctx.rotate(-P.yaw + Math.PI); ctx.fillStyle = '#ffd23a'; ctx.strokeStyle = '#14110d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6.5, 7); ctx.lineTo(0, 3.5); ctx.lineTo(-6.5, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+/* ---------- pause menu ---------- */
+const TABS = [['map', 'Map'], ['quests', 'Quests'], ['inv', 'Inventory'], ['settings', 'Settings'], ['controls', 'Controls'], ['system', 'System']];
+let menuTab = 'map';
+function openMenu(tab) {
+  if (!G.started || G.dialog || G.cine || P.dead) return;
+  G.paused = true; menuTab = tab || menuTab; inp.atk = inp.shield = false; if (P.aim) aimEnd(false);
+  if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); }
+  $('#menu').classList.remove('hidden'); renderMenu();
+}
+function closeMenu() { $('#menu').classList.add('hidden'); G.paused = false; SFX.ui(); tryLock(); }
+$('#mclose').onclick = closeMenu;
+function renderMenu() {
+  $('#mtabs').innerHTML = TABS.map(([id, n]) => `<button data-t="${id}" class="${id === menuTab ? 'on' : ''}">${n}</button>`).join('');
+  $$('#mtabs button').forEach(b => b.onclick = () => { menuTab = b.dataset.t; SFX.ui(); renderMenu(); });
+  const B = $('#mbody');
+  if (menuTab === 'map') {
+    B.innerHTML = `<canvas id="bigmap" width="900" height="900"></canvas><div class="maplegend"><span><i style="background:#ff8a3d"></i>Shrine</span><span><i style="background:#6fd0ff"></i>Shrine complete</span><span><i style="background:#efe6cf"></i>Watchtower / village</span><span><i style="background:#ffd23a"></i>Objective</span><span>Click a lit tower, finished shrine or the village to fast travel</span></div>`;
+    drawBigMap();
+    $('#bigmap').onclick = e => {
+      const r = e.target.getBoundingClientRect(), mx = (e.clientX - r.left) / r.width * WS - HALF, mz = (e.clientY - r.top) / r.height * WS - HALF;
+      const pts = [{ x: VILLAGE.x, z: VILLAGE.z, id: 'village', n: 'Meadowrest' }, ...TOWERS.filter(t => G.towers[t.id]).map(t => ({ x: t.x, z: t.z, id: t.id, n: t.name })), ...SHRINES.filter(s => G.shrines[s.id]).map(s => ({ x: s.x, z: s.z, id: s.id, n: s.name }))];
+      const p = pts.find(p => Math.hypot(p.x - mx, p.z - mz) < 30); if (!p) return;
+      if (G.arenaLock || G.trial) { toast('You cannot travel right now'); return; }
+      fastTravel(p);
+    };
+  } else if (menuTab === 'quests') {
+    const q = G.quest, o = objective(), cards = [];
+    const mainSteps = [['Speak with Elder Maren', q.main > 0], ['Gather the four Ember Shards (' + G.shards + '/4)', G.shards >= 4], ['Defeat the Hollow Warden', G.bossDone], ['Return to Elder Maren', q.main >= 4]];
+    cards.push(`<div class="qcard ${q.main >= 4 ? 'done' : ''}"><h3>The Fading Ember</h3><p>The Ember that keeps the wilds alive is fading. Something hollow has taken the Spire.</p><ul>${mainSteps.map(([t, d]) => `<li class="${d ? 'ok' : ''}">${t}</li>`).join('')}</ul></div>`);
+    if (q.pip) cards.push(`<div class="qcard ${q.pip >= 3 ? 'done' : ''}"><h3>Pip's Satchel</h3><p>Grubbers stole Pip's satchel and took it to their camp in Thornwood.</p><ul><li class="${q.pip >= 2 ? 'ok' : ''}">Find the satchel</li><li class="${q.pip >= 3 ? 'ok' : ''}">Return it to Pip</li></ul></div>`);
+    if (q.lant) cards.push(`<div class="qcard ${lanternCount() >= 15 && G.rewards.l15 ? 'done' : ''}"><h3>Festival Lanterns</h3><p>Old festival lanterns are scattered across the wilds, often on high ground. Maren rewards you at 5, 10 and 15.</p><ul><li class="${lanternCount() >= 15 ? 'ok' : ''}">Lanterns found: ${lanternCount()}/15</li></ul></div>`);
+    cards.push(`<div class="qcard"><h3>Shrines</h3><ul>${SHRINES.map(s => `<li class="${G.shrines[s.id] ? 'ok' : ''}">${G.known[s.id] ? s.name + ' · ' + regionAt(s.x, s.z).name : 'Undiscovered shrine'}</li>`).join('')}</ul></div>`);
+    B.innerHTML = cards.join('');
+  } else if (menuTab === 'inv') {
+    const it = (ic, n, d, on = true) => `<div class="it ${on ? '' : 'off'}">${ICON[ic]}<div><b>${n}</b><small>${d}</small></div></div>`;
+    B.innerHTML = `<div class="inv">${[
+      it('sword', 'Traveler\'s Sword', 'Click to attack, up to 3 hits. Hold, then release for a spin attack.'),
+      it('shield', 'Wooden Shield', 'Hold right mouse to block. Block just as a hit lands for a perfect guard.'),
+      it('bow', 'Hunting Bow', `Hold R to aim, release to fire. Aiming in mid-air slows time. ${G.arrows}/${G.maxArrows} arrows.`),
+      it('glider', 'Windsail', 'Press jump in mid-air to glide.', HAS.glider),
+      it('potion', `Red Tonic ×${G.potions}`, 'Press 1 to restore 3 hearts.', G.potions > 0),
+      it('shard', `Ember Shards ${G.shards}/4`, 'Pieces of the old light.', G.shards > 0),
+      it('lantern', `Festival Lanterns ${lanternCount()}/15`, 'Bring word of them to Elder Maren.', lanternCount() > 0),
+      it('stamina', `Stamina ${Math.round(P.maxSta)}`, 'Find Stamina Vessels in chests to grow it.'),
+      it('gem', `${G.gems} gems`, 'Spend them at Pip\'s stall in Meadowrest.'),
+      it('satchel', 'Pip\'s Satchel', 'Return it to Pip.', G.satchel),
+    ].join('')}</div><p style="margin-top:16px;opacity:.7">Played ${fmtTime(G.stats.play)} · ${G.stats.kills} foes defeated · ${Object.keys(G.chests).length}/${CHESTS.length} chests</p>`;
+  } else if (menuTab === 'settings') renderSettings(B);
+  else if (menuTab === 'controls') {
+    const rows = isTouch ? [['Move', 'Left stick'], ['Camera', 'Drag the right side'], ['Attack', 'Sword button (hold to charge)'], ['Jump / glide', 'Jump, again in mid-air'], ['Roll', 'Roll'], ['Shield', 'Hold shield'], ['Bow', 'Bow to aim, tap again to fire'], ['Lock on', 'Lock'], ['Interact', 'Use button']] :
+      [['Move', 'W A S D'], ['Camera', 'Mouse (click the game first)'], ['Sprint', 'Shift'], ['Jump / glide', 'Space, again in mid-air'], ['Attack', 'Left click or J'], ['Spin attack', 'Hold attack, release'], ['Shield / parry', 'Right click or K'], ['Roll', 'F or L'], ['Aim bow', 'Hold R, release to fire'], ['Lock on', 'Q or Tab'], ['Interact / talk', 'E'], ['Red Tonic', '1'], ['Map', 'M'], ['Menu', 'Esc or P'], ['Zoom', 'Mouse wheel'], ['Camera (keys)', 'Arrow keys']];
+    B.innerHTML = `<div class="ctl">${rows.map(([a, b]) => `<div><span>${a}</span><span class="kb">${b}</span></div>`).join('')}</div><p style="margin-top:16px;opacity:.75;line-height:1.5">Tip: climbing steep slopes, gliding and sprinting all use stamina. When the wheel turns red you are exhausted and must rest until it refills.</p>`;
+  } else if (menuTab === 'system') {
+    B.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;max-width:320px;margin:20px auto"><button class="mbtn main" id="sysResume">Resume</button><button class="mbtn" id="sysSave">Save game</button><button class="mbtn" id="sysTitle">Save and return to title</button></div>`;
+    $('#sysResume').onclick = closeMenu; $('#sysSave').onclick = () => { saveGame(); toast('Game saved'); SFX.ui(); };
+    $('#sysTitle').onclick = () => { saveGame(); location.reload(); };
+  }
+}
+async function fastTravel(p) {
+  $('#menu').classList.add('hidden'); await fade(true); const c = p.id === 'village' ? { x: VILLAGE.x - 4, z: VILLAGE.z + 15 } : SH[p.id] ? { x: p.x + 4, z: p.z + 4 } : { x: p.x, z: p.z + 6 };
+  teleport(c.x, c.z); G.paused = false; await fade(false); banner(p.n, '', 2); tryLock();
+}
+function drawBigMap() {
+  const cv = $('#bigmap'); if (!cv) return; const ctx = cv.getContext('2d'), W = cv.width;
+  ctx.fillStyle = '#7fa8b4'; ctx.fillRect(0, 0, W, W); ctx.drawImage(mapCanvas, 0, 0, W, W); ctx.drawImage(fogCanvas, 0, 0, W, W);
+  const toXY = (x, z) => w2m(x, z, W);
+  ctx.font = '700 19px "Alegreya SC",serif'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(30,22,14,.7)';
+  REGIONS.forEach(r => { const fi = Math.floor((r.z + HALF) / (WS / FOGN)) * FOGN + Math.floor((r.x + HALF) / (WS / FOGN)); if (!FOG[fi]) return; const [x, y] = toXY(r.x, r.z); ctx.fillText(r.name, x, y - 18); });
+  mapMarkers(ctx, toXY, 13, () => true);
+  const o = objective(); if (o.x !== undefined) { const [x, y] = toXY(o.x, o.z); drawIcon(ctx, 'goal', x, y + 22, 16); }
+  const [px, py] = toXY(P.pos.x, P.pos.z); ctx.save(); ctx.translate(px, py); ctx.rotate(-P.yaw + Math.PI); ctx.fillStyle = '#ffd23a'; ctx.strokeStyle = '#14110d'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(9, 10); ctx.lineTo(0, 5); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+}
+function renderSettings(B) {
+  const seg = (id, opts, val) => `<div class="seg" data-s="${id}">${opts.map(([v, n]) => `<button data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+  const rng = (id, min, max, step, val, fmt) => `<div style="display:flex;gap:10px;align-items:center"><input type="range" data-r="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><span style="min-width:60px;font-weight:700" data-rv="${id}">${fmt(val)}</span></div>`;
+  const F = { scale: v => Math.round(v * 100) + '%', grass: v => v == 0 ? 'Off' : Math.round(v / 1000) + 'k', view: v => v + ' m', music: v => Math.round(v * 100) + '%', sfx: v => Math.round(v * 100) + '%', sens: v => (+v).toFixed(1) + '×' };
+  B.innerHTML = `<div class="sh">Graphics</div>
+  <div class="setrow"><label>Preset</label>${seg('preset', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], cfg.preset)}</div>
+  <div class="setrow"><label>Resolution</label>${rng('scale', .4, 1.5, .05, gfx.scale, F.scale)}</div>
+  <div class="setrow"><label>Auto resolution</label>${seg('auto', [[true, 'On'], [false, 'Off']], cfg.auto)}</div>
+  <div class="setrow"><label>Shadows</label>${seg('shadows', [[0, 'Off'], [1024, 'Low'], [2048, 'High'], [4096, 'Ultra']], gfx.shadows)}</div>
+  <div class="setrow"><label>Grass</label>${rng('grass', 0, 22000, 500, gfx.grass, F.grass)}</div>
+  <div class="setrow"><label>View distance</label>${rng('view', 250, 900, 10, gfx.view, F.view)}</div>
+  <div class="setrow"><label>Glow (bloom)</label>${seg('bloom', [[true, 'On'], [false, 'Off']], gfx.bloom)}</div>
+  <div class="setrow"><label>Smooth edges</label>${seg('aa', [[true, 'On'], [false, 'Off']], gfx.aa)}</div>
+  <div class="setrow"><label>Show FPS</label>${seg('fps', [[true, 'On'], [false, 'Off']], cfg.fps)}</div>
+  <div class="sh">Sound</div>
+  <div class="setrow"><label>Music</label>${rng('music', 0, 1, .05, cfg.music, F.music)}</div>
+  <div class="setrow"><label>Effects</label>${rng('sfx', 0, 1, .05, cfg.sfx, F.sfx)}</div>
+  <div class="sh">Controls</div>
+  <div class="setrow"><label>Camera speed</label>${rng('sens', .3, 2.5, .1, cfg.sens, F.sens)}</div>
+  <div class="setrow"><label>Invert camera Y</label>${seg('invertY', [[true, 'On'], [false, 'Off']], cfg.invertY)}</div>
+  <div class="sh">Save data</div>
+  <div class="setrow"><label>Start over</label><div><button class="danger" id="delSave">Delete save and restart</button></div></div>`;
+  $$('#mbody .seg').forEach(s => s.querySelectorAll('button').forEach(b => b.onclick = () => {
+    const id = s.dataset.s; let v = b.dataset.v; if (v === 'true') v = true; else if (v === 'false') v = false; else if (!isNaN(+v)) v = +v;
+    if (id === 'preset') { cfg.preset = v; Object.assign(gfx, PRESETS[v]); autoScale = 1; applyGfx(); }
+    else if (['auto', 'fps', 'invertY'].includes(id)) { cfg[id] = v; if (id === 'auto' && !v) { autoScale = 1; applyRes(); } }
+    else { gfx[id] = v; applyGfx(); }
+    saveCfg(); SFX.ui(); renderSettings(B);
+  }));
+  $$('#mbody input[type=range]').forEach(r => { r.oninput = () => { const id = r.dataset.r, v = +r.value; B.querySelector(`[data-rv="${id}"]`).textContent = F[id](v); if (['music', 'sfx', 'sens'].includes(id)) { cfg[id] = v; setVolumes(); } else { gfx[id] = v; } }; r.onchange = () => { if (!['music', 'sfx', 'sens'].includes(r.dataset.r)) applyGfx(); saveCfg(); }; });
+  $('#delSave').onclick = e => { if (e.target.dataset.sure) { store.del(SAVE); location.reload(); } else { e.target.dataset.sure = 1; e.target.textContent = 'Click again to delete everything'; } };
+}
+
+/* ---------- input bindings ---------- */
+onAction('key', (code, down, e) => {
+  if (!G.started) return;
+  if (down && (G.dialog)) { if (['KeyE', 'Space', 'Enter'].includes(code)) { if (GETRES) GETRES(); else if (DLG && !(DLG.opts && DLG.i === DLG.lines.length - 1 && !DLG.typing)) dlgNext(); } if (DLG && DLG.opts && /^Digit[1-4]$/.test(code) && DLG.i === DLG.lines.length - 1 && !DLG.typing) { const k = +code.slice(5) - 1; if (k < DLG.opts.length) closeDlg(k); } return; }
+  if (down && (code === 'Escape' || code === 'KeyP')) { if (G.paused && !$('#menu').classList.contains('hidden')) closeMenu(); else if (!G.paused) openMenu(); return; }
+  if (down && code === 'KeyM') { if (G.paused && menuTab === 'map' && !$('#menu').classList.contains('hidden')) closeMenu(); else if (!G.paused) openMenu('map'); return; }
+  if (G.paused) return;
+  if (code === 'KeyR') { down ? aimStart() : aimEnd(true); return; }
+  if (code === 'KeyK') { inp.shield = down; if (down) inp.shieldT = G.time0; return; }
+  if (code === 'KeyJ') { inp.atk = down; if (down) { inp.atkHeld = 0; startAttack(); } return; }
+  if (!down) return;
+  if (code === 'Space') doJump();
+  else if (code === 'KeyF' || code === 'KeyL') doRoll();
+  else if (code === 'KeyE') interact();
+  else if (code === 'KeyQ' || code === 'Tab') toggleLock();
+  else if (code === 'Digit1' || code === 'KeyH') drinkPotion();
+});
+onAction('mouse', (btn, down, e) => {
+  if (!G.started) return;
+  if (G.dialog) { if (down && btn === 0) { if (GETRES) GETRES(); else if (DLG && !(DLG.opts && DLG.i === DLG.lines.length - 1 && !DLG.typing)) dlgNext(); } return; }
+  if (G.paused || G.cine) return;
+  if (down && !pointerLocked && !lockFailed) { tryLock(); return; }
+  if (!pointerLocked) {
+    if (btn === 0) { if (down) { mdown = { x: e.clientX, y: e.clientY, drag: false }; } else { if (mdown && !mdown.drag) { inp.atkHeld = 0; startAttack(); } mdown = null; } }
+    if (btn === 2) { inp.shield = down; if (down) inp.shieldT = G.time0; }
+    return;
+  }
+  if (btn === 0) { inp.atk = down; if (down) { inp.atkHeld = 0; startAttack(); } }
+  if (btn === 2) { inp.shield = down; if (down) inp.shieldT = G.time0; }
+});
+onAction('lockchange', locked => {
+  if (!locked && G.started && !G.paused && !G.dialog && !G.cine && !P.dead && !G.expectUnlock) openMenu();
+  G.expectUnlock = false;
+});
+
+/* ---------- touch controls ---------- */
+(function touchSetup() {
+  if (!isTouch) return;
+  const joy = $('#joy'), knob = joy.querySelector('i'); let jid = null, jc = null;
+  joy.addEventListener('touchstart', e => { audioInit(); const t = e.changedTouches[0]; jid = t.identifier; const r = joy.getBoundingClientRect(); jc = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; move(t); e.preventDefault(); }, { passive: false });
+  const move = t => { let dx = t.clientX - jc.x, dy = t.clientY - jc.y; const d = Math.hypot(dx, dy), m = 52; if (d > m) { dx = dx / d * m; dy = dy / d * m; } inp.joyX = dx / m; inp.joyY = dy / m; inp.sprint = d > m * 1.15; knob.style.transform = `translate(${dx}px,${dy}px)`; };
+  addEventListener('touchmove', e => { for (const t of e.changedTouches) { if (t.identifier === jid) move(t); else if (camT && t.identifier === camT.id) { inp.camDX += (t.clientX - camT.x) * 1.5; inp.camDY += (t.clientY - camT.y) * 1.5; camT.x = t.clientX; camT.y = t.clientY; } } }, { passive: false });
+  const end = e => { for (const t of e.changedTouches) { if (t.identifier === jid) { jid = null; inp.joyX = inp.joyY = 0; inp.sprint = false; knob.style.transform = ''; } if (camT && t.identifier === camT.id) { camT = null; inp.camTouch = false; } } };
+  addEventListener('touchend', end); addEventListener('touchcancel', end);
+  let camT = null;
+  canvas.addEventListener('touchstart', e => { audioInit(); if (G.dialog) { if (GETRES) GETRES(); else if (DLG && !(DLG.opts && DLG.i === DLG.lines.length - 1 && !DLG.typing)) dlgNext(); return; } const t = e.changedTouches[0]; camT = { id: t.identifier, x: t.clientX, y: t.clientY }; inp.camTouch = true; e.preventDefault(); }, { passive: false });
+  const btn = (id, down, up) => { const b = $(id); b.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); audioInit(); b.classList.add('on'); down && down(); }, { passive: false }); b.addEventListener('touchend', e => { e.preventDefault(); b.classList.remove('on'); up && up(); }, { passive: false }); };
+  btn('#tAtk', () => { if (P.aim) { aimEnd(true); return; } inp.atk = true; inp.atkHeld = 0; startAttack(); }, () => inp.atk = false);
+  btn('#tJump', doJump); btn('#tRoll', doRoll);
+  btn('#tShield', () => { inp.shield = true; inp.shieldT = G.time0; }, () => inp.shield = false);
+  btn('#tBow', () => { if (P.aim) aimEnd(true); else aimStart(); });
+  btn('#tLock', toggleLock); btn('#tUse', interact); btn('#tPause', () => openMenu());
+})();
+
+/* ---------- title, intro ---------- */
+function titleMenu() {
+  const has = !!store.get(SAVE, null), m = $('#tmenu');
+  m.innerHTML = (has ? '<button class="mbtn main" id="bCont">Continue</button>' : '') + `<button class="mbtn ${has ? '' : 'main'}" id="bNew">New Game</button><button class="mbtn" id="bSet">Settings</button><button class="mbtn" id="bCtl">Controls</button>`;
+  if (has) $('#bCont').onclick = () => startGame(false);
+  $('#bNew').onclick = e => { if (has && !e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Click again to overwrite your save'; return; } startGame(true); };
+  $('#bSet').onclick = () => { titleSub('settings'); }; $('#bCtl').onclick = () => titleSub('controls');
+}
+function titleSub(tab) { menuTab = tab; $('#menu').classList.remove('hidden'); renderMenu(); $('#mtabs').innerHTML = ''; $('#mclose').onclick = () => { $('#menu').classList.add('hidden'); $('#mclose').onclick = closeMenu; }; }
+async function startGame(fresh) {
+  audioInit(); SFX.ui();
+  $('#title').classList.add('hidden');
+  if (fresh) {
+    store.del(SAVE); G.clock = 8.5; G.cine = true; document.body.classList.add('cine');
+    const lines = ['For a thousand years, the Ember burned above the wilds.', 'Then something hollow climbed the Spire, and the light began to fade.', 'In the village of Meadowrest, a traveler wakes.'];
+    $('#skip').classList.remove('hidden'); let skip = false; $('#skip').onclick = () => skip = true;
+    const t0 = G.time0; G.cineCam = () => { const k = (G.time0 - t0) / 14; camera.position.set(Math.sin(k * 1.3 + 2) * 160, 75 - k * 30, -80 + Math.cos(k * 1.3 + 2) * 160 + k * 200); camera.lookAt(0, 30 - k * 10, -80 + k * 300); };
+    const p = $('#story p');
+    for (const l of lines) { if (skip) break; p.textContent = l; p.classList.add('on'); for (let i = 0; i < 38 && !skip; i++) await wait(100); p.classList.remove('on'); for (let i = 0; i < 12 && !skip; i++) await wait(100); }
+    $('#skip').classList.add('hidden'); p.classList.remove('on');
+    await fade(true); G.cine = false; G.cineCam = null; document.body.classList.remove('cine');
+    teleport(VILLAGE.x + 1, VILLAGE.z + 20); P.yaw = Math.PI; CAM.yaw = 0; CAM.pitch = .3;
+    G.started = true; saveGame();
+    await fade(false);
+    banner('Meadowrest', 'Last village of the warm valley', 3.5);
+    setTimeout(() => toast(isTouch ? 'Tap the Use button near people to talk' : 'Click the game to control the camera · E to talk'), 1500);
+  } else {
+    const d = store.get(SAVE, null); await fade(true); if (d) loadGame(d); teleport(P.pos.x, P.pos.z); CAM.yaw = P.yaw + Math.PI; G.started = true; await fade(false);
+    banner(regionAt(P.pos.x, P.pos.z).name, 'Welcome back', 2.5);
+  }
+  document.body.classList.add('playing'); G.region = regionAt(P.pos.x, P.pos.z); G.regionSeen = { [G.region.id]: G.time0 };
+  revealFog(P.pos.x, P.pos.z, 80, true);
+}
+
+/* ---------- main loop ---------- */
+let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsShown = 60, saveT = 15, autoT = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  const rdt = Math.min(.05, (now - last) / 1000); last = now;
+  fpsAcc += rdt; fpsN++; if (fpsAcc > .5) { fpsShown = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; const f = $('#fps'); f.classList.toggle('hidden', !cfg.fps); if (cfg.fps) f.textContent = `${Math.round(fpsShown)} fps · ${Math.round(gfx.scale * autoScale * 100)}%`;
+    if (cfg.auto && G.started && !G.paused) { autoT++; if (autoT > 3) { if (fpsShown < 40 && autoScale > .5) { autoScale = Math.max(.5, autoScale - .1); applyRes(); autoT = 0; } else if (fpsShown > 57 && autoScale < 1) { autoScale = Math.min(1, autoScale + .05); applyRes(); autoT = 0; } } } }
+  G.time0 += rdt; if (inp.atk) inp.atkHeld = (inp.atkHeld || 0) + rdt;
+  let dt = rdt;
+  if (G.hitstop > 0) { G.hitstop -= rdt; dt *= .06; }
+  if (G.slow > 0) { G.slow -= rdt; dt *= .3; }
+  if (P.aim) { P.aimT += rdt; if (!P.onGround && !P.swim && !P.climb) { dt *= .3; useSta(rdt * 12); if (P.sta <= 0) aimEnd(false); } }
+  if (G.started && !G.paused) {
+    if (!G.dialog) {
+      updateHero(dt);
+      if (!G.cine) { updateEnemies(dt); updateProjectiles(dt); updatePickups(dt); updateTrial(dt); }
+      G.clock += dt / 40; if (G.clock >= 24) { G.clock -= 24; G.day++; }
+      G.stats.play += rdt;
+    }
+    updateWorld(dt);
+    saveT -= rdt; if (saveT < 0) { saveT = 15; if (!P.dead && !G.arenaLock) saveGame(); }
+  } else if (!G.started && !G.cine) {
+    const t = G.time0 * .04; camera.position.set(Math.sin(t) * 120, 70, -80 + Math.cos(t) * 120); camera.lookAt(0, 30, -80);
+  }
+  PART.update(dt); clouds.userData.update(dt);
+  grassU.uTime.value = G.time0; waterU.uTime.value = G.time0;
+  if (G.started) rebuildGrass();
+  if (G.started || G.cine) updateCamera(rdt);
+  updateSky(dt);
+  updateHUD(rdt);
+  const combat = G.started && ENEMIES.some(e => e.alive && ['chase', 'windup', 'attack'].includes(e.state) && Math.hypot(e.x - P.pos.x, e.z - P.pos.z) < 30) || !!BOSS && BOSS.alive;
+  musicTick(rdt, combat, isNight());
+  if (composer) composer.render(); else renderer.render(scene, camera);
+}
+
+/* ---------- boot ---------- */
+function boot() {
+  applyGfx(); rebuildGrass(true);
+  if (!store.get(SAVE, null)) G.clock = 17.2; else { const d = store.get(SAVE, null); G.clock = d.clock || 17; }
+  $('#lbar').style.width = '100%';
+  setTimeout(() => { $('#loading').style.opacity = 0; setTimeout(() => $('#loading').remove(), 800); }, 200);
+  $('#title').classList.remove('hidden'); titleMenu();
+  requestAnimationFrame(loop);
+  window.__ev = { renderer, scene, G, P, CAM, teleport, ENEMIES, SHRINES, TOWERS, startTrial, solveShrine, claimShard, openMenu, closeMenu, spawnBoss, HAS, startGame, activateTower, CHESTS };
+}
+boot();

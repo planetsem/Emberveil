@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Emberveil</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+SC:wght@500;700;800&family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/FXAAShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<style>
+:root{--ink:#14110d;--paper:#efe6cf;--paper2:#d9cdb0;--gold:#e9c46a;--ember:#ff8a3d;--red:#e0483e;--stam:#9be36b;--panel:rgba(20,17,13,.9)}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#0b0c0e;color:var(--paper);font-family:'Alegreya Sans',system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hidden{display:none!important}
+.sc{font-family:'Alegreya SC',Georgia,serif;letter-spacing:.04em}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+.txt-o{text-shadow:0 1px 0 #000,0 0 6px rgba(0,0,0,.7),1px 0 0 #000,-1px 0 0 #000,0 -1px 0 #000}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .8s}
+body.playing #hud{opacity:1}
+body.cine #hud{opacity:0}
+#hearts{position:absolute;left:max(20px,env(safe-area-inset-left));top:16px;display:flex;flex-wrap:wrap;width:290px;gap:2px}
+.hrt{width:27px;height:25px;position:relative;filter:drop-shadow(0 2px 0 rgba(0,0,0,.55))}
+.hrt svg{position:absolute;left:0;top:0;width:27px;height:25px}
+.hrt .f{position:absolute;left:0;top:0;height:25px;overflow:hidden}
+.hrt.pulse{animation:hp .9s infinite}
+@keyframes hp{50%{transform:scale(1.12)}}
+#res{position:absolute;left:max(22px,env(safe-area-inset-left));top:76px;display:flex;gap:14px;font-weight:800;font-size:17px;align-items:center}
+#res .r{display:flex;align-items:center;gap:5px}
+#res svg{width:18px;height:18px}
+#shardsHud{display:flex;gap:4px;margin-left:4px}
+#shardsHud i{width:12px;height:16px;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);background:rgba(255,255,255,.16);outline:0;display:block}
+#shardsHud i.on{background:var(--ember);box-shadow:0 0 10px var(--ember)}
+#miniWrap{position:absolute;right:max(18px,env(safe-area-inset-right));top:16px;width:164px;height:164px}
+#mini{width:164px;height:164px;border-radius:50%;border:3px solid var(--paper);box-shadow:0 0 0 2px var(--ink),0 4px 14px rgba(0,0,0,.5);background:#2a2620}
+#miniN{position:absolute;left:50%;top:-4px;transform:translateX(-50%);font:800 12px 'Alegreya SC';background:var(--ink);color:var(--paper);border-radius:9px;padding:0 6px}
+#clock{position:absolute;right:max(20px,env(safe-area-inset-right));top:188px;font-weight:800;font-size:15px;display:flex;align-items:center;gap:6px;width:164px;justify-content:center}
+#clock svg{width:16px;height:16px}
+#obj{position:absolute;right:max(18px,env(safe-area-inset-right));top:216px;width:230px;text-align:right;font-size:15px;line-height:1.25}
+#obj b{display:block;font:700 13px 'Alegreya SC';color:var(--gold);letter-spacing:.08em}
+#obj .d{color:#fff}
+#stam{position:absolute;width:46px;height:46px;transform:translate(-50%,-50%);transition:opacity .3s}
+#stam circle{fill:none;stroke-width:6}
+#prompt{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;font-weight:800;font-size:18px;white-space:nowrap}
+#prompt kbd,.kb{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:0 6px;border-radius:6px;background:var(--paper);color:var(--ink);font:800 14px 'Alegreya Sans';box-shadow:0 3px 0 #8c8064}
+#toasts{position:absolute;left:max(22px,env(safe-area-inset-left));top:118px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.toast{background:var(--panel);border-left:4px solid var(--gold);padding:6px 12px 6px 10px;font-weight:700;font-size:15px;animation:ti .25s ease-out;border-radius:0 6px 6px 0}
+.toast.out{opacity:0;transform:translateX(-12px);transition:.4s}
+@keyframes ti{from{opacity:0;transform:translateX(-14px)}}
+#banner{position:absolute;left:0;right:0;top:22%;text-align:center;opacity:0;transition:opacity 1.2s}
+#banner.on{opacity:1}
+#banner .l{display:inline-block;font:700 46px 'Alegreya SC';letter-spacing:.12em;padding:0 30px;position:relative}
+#banner .l:before,#banner .l:after{content:'';position:absolute;top:52%;width:90px;height:2px;background:linear-gradient(90deg,transparent,var(--paper))}
+#banner .l:before{right:100%}#banner .l:after{left:100%;transform:scaleX(-1)}
+#banner .s{font-size:17px;font-weight:600;opacity:.85;margin-top:2px}
+#bossbar{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);width:min(560px,80vw);text-align:center}
+#bossbar .n{font:700 20px 'Alegreya SC';letter-spacing:.12em;margin-bottom:5px}
+#bossbar .b{height:12px;border:2px solid var(--paper);background:rgba(0,0,0,.6);box-shadow:0 0 0 2px var(--ink)}
+#bossbar .b i{display:block;height:100%;background:linear-gradient(#ff9a52,#c4361f);width:100%;transition:width .25s}
+#lockret{position:absolute;width:44px;height:44px;transform:translate(-50%,-50%) rotate(45deg);border:3px solid var(--ember);border-radius:4px;box-shadow:0 0 10px var(--ember);animation:lr 1s infinite}
+@keyframes lr{50%{width:36px;height:36px}}
+#cross{position:absolute;left:50%;top:50%;width:26px;height:26px;transform:translate(-50%,-50%)}
+#cross:before,#cross:after{content:'';position:absolute;background:#fff;box-shadow:0 0 0 1px #000}
+#cross:before{left:12px;top:0;width:2px;height:26px}#cross:after{top:12px;left:0;height:2px;width:26px}
+#trialbar{position:absolute;left:50%;top:18px;transform:translateX(-50%);background:var(--panel);border:2px solid var(--gold);padding:6px 18px;border-radius:6px;font:700 17px 'Alegreya SC';letter-spacing:.06em;text-align:center}
+#fps{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font:700 11px monospace;background:rgba(0,0,0,.6);padding:2px 7px;border-radius:4px}
+#hurt{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 160px rgba(220,30,20,.75);opacity:0;transition:opacity .35s}
+#hurt.on{opacity:1;transition:none}
+
+/* ---------- dialogue ---------- */
+#dlg{position:fixed;left:50%;bottom:max(26px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(720px,94vw);background:var(--panel);border:2px solid var(--paper2);border-radius:10px;padding:22px 26px 18px;box-shadow:0 0 0 3px var(--ink),0 10px 40px rgba(0,0,0,.6);z-index:30}
+#dlg .who{position:absolute;left:20px;top:-15px;background:var(--paper);color:var(--ink);font:800 16px 'Alegreya SC';padding:2px 14px;border-radius:5px;letter-spacing:.06em}
+#dlg .t{font-size:20px;line-height:1.4;min-height:56px}
+#dlg .t em{color:var(--gold);font-style:normal;font-weight:800}
+#dlg .opts{display:flex;flex-direction:column;gap:6px;margin-top:12px;align-items:flex-end}
+#dlg .opts button{background:rgba(239,230,207,.1);border:1.5px solid var(--paper2);padding:6px 16px;border-radius:6px;font-weight:700;font-size:16px;min-width:220px;text-align:left}
+#dlg .opts button:hover,#dlg .opts button:focus{background:var(--paper);color:var(--ink);outline:0}
+#dlg .nx{position:absolute;right:18px;bottom:10px;width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-top:10px solid var(--gold);animation:nx .7s infinite alternate}
+@keyframes nx{to{transform:translateY(4px)}}
+
+/* ---------- item get ---------- */
+#get{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(circle,rgba(255,190,100,.25),rgba(0,0,0,.55) 60%);z-index:40;animation:fi .3s}
+#get .box{text-align:center;max-width:520px;padding:20px}
+#get .ic{width:110px;height:110px;margin:0 auto 14px;display:grid;place-items:center;animation:gi 2s ease-in-out infinite}
+#get .ic svg{width:100%;height:100%;filter:drop-shadow(0 0 22px rgba(255,170,80,.9))}
+@keyframes gi{50%{transform:translateY(-8px)}}
+#get h2{font:800 34px 'Alegreya SC';letter-spacing:.06em}
+#get p{font-size:18px;margin-top:6px;opacity:.9}
+#get .hint{margin-top:18px;font-size:14px;opacity:.6}
+@keyframes fi{from{opacity:0}}
+
+/* ---------- screens ---------- */
+.screen{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;flex-direction:column}
+#title{background:linear-gradient(180deg,rgba(8,8,10,.15),rgba(8,8,10,.1) 40%,rgba(8,8,10,.75))}
+#title .logo{font:800 clamp(54px,11vw,118px) 'Alegreya SC';letter-spacing:.08em;line-height:.9;color:#fff2d8;text-shadow:0 0 30px rgba(255,140,60,.45),0 4px 0 #3a1d0c,0 8px 24px rgba(0,0,0,.6)}
+#title .sub{font-size:clamp(15px,2.4vw,20px);font-weight:600;letter-spacing:.3em;text-transform:uppercase;margin-top:12px;opacity:.85}
+#title .menu{display:flex;flex-direction:column;gap:8px;margin-top:44px;min-width:250px}
+.mbtn{font:700 21px 'Alegreya SC';letter-spacing:.08em;padding:9px 22px;border:2px solid transparent;border-radius:6px;text-align:center;color:var(--paper);transition:.15s}
+.mbtn:hover,.mbtn:focus{border-color:var(--paper);background:rgba(239,230,207,.08);outline:0}
+.mbtn.main{background:var(--paper);color:var(--ink)}
+.mbtn.main:hover{background:#fff}
+#title .foot{position:absolute;bottom:18px;font-size:13px;opacity:.55}
+#loading{position:fixed;inset:0;z-index:90;background:#0d0c0a;display:grid;place-items:center;font:700 20px 'Alegreya SC';letter-spacing:.2em;transition:opacity .8s}
+#loading .bar{width:220px;height:3px;background:#2c261d;margin-top:14px}
+#loading .bar i{display:block;height:100%;width:0;background:var(--ember);transition:width .2s}
+#fade{position:fixed;inset:0;background:#000;pointer-events:none;opacity:0;z-index:80;transition:opacity .7s}
+#fade.on{opacity:1}
+#story{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center;padding-bottom:16vh;pointer-events:none}
+#story p{font:500 clamp(19px,2.6vw,28px) 'Alegreya SC';text-align:center;max-width:780px;padding:0 20px;opacity:0;transition:opacity 1.4s;line-height:1.35}
+#story p.on{opacity:1}
+#skip{position:fixed;right:20px;bottom:20px;z-index:61;font-weight:700;font-size:14px;opacity:.7;padding:6px 12px;border:1px solid var(--paper2);border-radius:5px}
+
+/* ---------- pause menu ---------- */
+#menu{background:rgba(10,9,7,.82);z-index:55;justify-content:flex-start;padding:max(18px,env(safe-area-inset-top)) 16px 16px}
+#menu .tabs{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;border-bottom:2px solid var(--paper2);padding-bottom:0;width:min(980px,100%)}
+#menu .tabs button{font:700 18px 'Alegreya SC';letter-spacing:.06em;padding:8px 18px;opacity:.6;border-bottom:3px solid transparent;margin-bottom:-2px}
+#menu .tabs button.on{opacity:1;border-color:var(--gold);color:var(--gold)}
+#menu .body{width:min(980px,100%);flex:1;overflow:auto;padding:18px 4px;min-height:0}
+#menu .close{position:absolute;right:14px;top:max(12px,env(safe-area-inset-top));z-index:2;width:40px;height:40px;border:2px solid var(--paper2);border-radius:50%;font-size:22px;line-height:1}
+#bigmap{display:block;margin:0 auto;max-width:100%;max-height:calc(100vh - 150px);aspect-ratio:1;border:3px solid var(--paper2);border-radius:6px;cursor:pointer;background:#1c1914}
+.maplegend{display:flex;gap:16px;justify-content:center;font-size:14px;margin-top:10px;flex-wrap:wrap;opacity:.85}
+.maplegend span{display:flex;align-items:center;gap:6px}
+.maplegend i{width:12px;height:12px;display:inline-block;border-radius:50%}
+.qcard{border:1.5px solid rgba(217,205,176,.4);border-radius:8px;padding:14px 18px;margin-bottom:12px;background:rgba(255,255,255,.03)}
+.qcard h3{font:700 21px 'Alegreya SC';color:var(--gold)}
+.qcard.done h3{color:#9a9384;text-decoration:line-through}
+.qcard p{margin-top:4px;font-size:16px;opacity:.9;line-height:1.4}
+.qcard ul{margin:8px 0 0 18px;font-size:15px;line-height:1.6}
+.qcard li.ok{opacity:.5;text-decoration:line-through}
+.inv{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.it{display:flex;gap:12px;align-items:center;border:1.5px solid rgba(217,205,176,.35);border-radius:8px;padding:10px 12px;background:rgba(255,255,255,.03)}
+.it.off{opacity:.35}
+.it svg{width:38px;height:38px;flex:none}
+.it b{display:block;font:700 17px 'Alegreya SC'}
+.it small{font-size:13.5px;opacity:.75;line-height:1.25;display:block}
+.setrow{display:grid;grid-template-columns:200px 1fr;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid rgba(217,205,176,.15)}
+.setrow label{font-weight:700;font-size:16px}
+.seg{display:flex;gap:4px;flex-wrap:wrap}
+.seg button{border:1.5px solid var(--paper2);padding:5px 13px;border-radius:5px;font-weight:700;font-size:14.5px}
+.seg button.on{background:var(--paper);color:var(--ink)}
+.setrow input[type=range]{width:100%;max-width:320px;accent-color:var(--ember)}
+.sh{font:700 15px 'Alegreya SC';color:var(--gold);letter-spacing:.12em;margin:18px 0 2px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 26px;font-size:16px}
+.ctl div{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid rgba(217,205,176,.12)}
+.danger{border:1.5px solid #c55;color:#f99;padding:6px 14px;border-radius:5px;font-weight:700}
+#over{background:radial-gradient(circle,rgba(60,0,0,.5),rgba(0,0,0,.88));z-index:58}
+#over h1,#win h1{font:800 clamp(40px,7vw,70px) 'Alegreya SC';letter-spacing:.08em}
+#over p,#win p{font-size:18px;opacity:.8;margin:8px 0 26px;text-align:center;max-width:560px;padding:0 20px}
+#win{background:radial-gradient(circle,rgba(255,160,70,.25),rgba(0,0,0,.85));z-index:58}
+#win .stats{display:flex;gap:30px;margin-bottom:26px;font-size:15px;text-align:center}
+#win .stats b{display:block;font:800 28px 'Alegreya SC';color:var(--gold)}
+
+/* ---------- touch ---------- */
+#touch{position:fixed;inset:0;z-index:20;pointer-events:none;display:none}
+body.touch.playing:not(.cine) #touch{display:block}
+#joy{position:absolute;left:max(26px,env(safe-area-inset-left));bottom:max(30px,env(safe-area-inset-bottom));width:130px;height:130px;border-radius:50%;background:rgba(239,230,207,.12);border:2px solid rgba(239,230,207,.45);pointer-events:auto}
+#joy i{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px;border-radius:50%;background:rgba(239,230,207,.85);box-shadow:0 2px 0 rgba(0,0,0,.4)}
+.tb{position:absolute;width:62px;height:62px;border-radius:50%;background:rgba(20,17,13,.6);border:2px solid rgba(239,230,207,.7);pointer-events:auto;display:grid;place-items:center;font:800 12px 'Alegreya Sans';text-transform:uppercase;letter-spacing:.04em}
+.tb svg{width:26px;height:26px}
+.tb.on{background:var(--paper);color:var(--ink)}
+.tb.big{width:82px;height:82px}
+#tPause{position:absolute;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);width:44px;height:44px;border-radius:50%;background:rgba(20,17,13,.6);border:2px solid rgba(239,230,207,.7);pointer-events:auto;font-weight:800}
+body.touch #prompt{bottom:auto;top:58%}
+body.touch #prompt kbd{display:none}
+@media (max-width:700px){
+  #hearts{width:180px;left:14px;top:12px}
+  .hrt,.hrt svg{width:22px;height:20px}.hrt .f{height:20px}
+  #res{top:60px;left:14px;font-size:15px}
+  #toasts{top:94px;left:14px}
+  #miniWrap,#mini{width:108px;height:108px}
+  #miniWrap{right:12px;top:12px}
+  #clock{right:12px;top:126px;width:108px;font-size:13px}
+  #obj{right:12px;top:150px;width:160px;font-size:13px}
+  #banner .l{font-size:30px}
+  #banner .l:before,#banner .l:after{width:40px}
+  #dlg .t{font-size:17px}
+  .setrow{grid-template-columns:1fr}
+  #menu .tabs button{font-size:15px;padding:7px 10px}
+  #menu .tabs{padding-right:44px}
+}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div id="hearts"></div>
+  <div id="res" class="txt-o">
+    <span class="r"><svg viewBox="0 0 20 20"><path d="M10 1l7 6-7 12L3 7z" fill="#5fe08f" stroke="#14110d" stroke-width="1.5"/><path d="M10 1L7 7h6z" fill="#b8ffd0"/></svg><span id="gems">0</span></span>
+    <span class="r"><svg viewBox="0 0 20 20"><path d="M3 17L16 4M16 4l-5 .5M16 4l-.5 5M3 17l1-3.2M3 17l3.2-1" stroke="#efe6cf" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg><span id="arrows">0</span></span>
+    <span class="r" id="potR"><svg viewBox="0 0 20 20"><path d="M8 2h4v4l4 5a5 5 0 01-4 7H8a5 5 0 01-4-7l4-5z" fill="#e0483e" stroke="#14110d" stroke-width="1.5"/></svg><span id="pots">0</span></span>
+    <span id="shardsHud"><i></i><i></i><i></i><i></i></span>
+  </div>
+  <div id="toasts"></div>
+  <div id="miniWrap"><canvas id="mini" width="200" height="200"></canvas><div id="miniN">N</div></div>
+  <div id="clock" class="txt-o"></div>
+  <div id="obj" class="txt-o"></div>
+  <svg id="stam" viewBox="0 0 46 46"><circle cx="23" cy="23" r="18" stroke="rgba(0,0,0,.45)"/><circle id="stamC" cx="23" cy="23" r="18" stroke="#9be36b" stroke-linecap="round" transform="rotate(-90 23 23)"/></svg>
+  <div id="prompt" class="txt-o hidden"></div>
+  <div id="banner" class="txt-o"><div class="l"></div><div class="s"></div></div>
+  <div id="trialbar" class="hidden"></div>
+  <div id="bossbar" class="hidden txt-o"><div class="n">The Hollow Warden</div><div class="b"><i></i></div></div>
+  <div id="lockret" class="hidden"></div>
+  <div id="cross" class="hidden"></div>
+  <div id="fps" class="hidden"></div>
+</div>
+<div id="hurt"></div>
+<div id="dlg" class="hidden"><div class="who"></div><div class="t"></div><div class="opts"></div><div class="nx"></div></div>
+<div id="get" class="hidden"><div class="box"><div class="ic"></div><h2></h2><p></p><div class="hint">Click or press E to continue</div></div></div>
+<div id="touch">
+  <div id="joy"><i></i></div>
+  <button class="tb big" id="tAtk" style="right:34px;bottom:46px"><svg viewBox="0 0 24 24"><path d="M5 19L18 6l1-3-3 1L3 17M7 13l4 4M4 20l2-2" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
+  <button class="tb" id="tJump" style="right:128px;bottom:24px">Jump</button>
+  <button class="tb" id="tRoll" style="right:30px;bottom:142px">Roll</button>
+  <button class="tb" id="tShield" style="right:120px;bottom:104px"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
+  <button class="tb" id="tBow" style="right:30px;bottom:214px"><svg viewBox="0 0 24 24"><path d="M6 3c8 3 8 15 0 18M6 3v18M3 12h17m-4-3l4 3-4 3" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
+  <button class="tb" id="tLock" style="right:110px;bottom:184px">Lock</button>
+  <button class="tb" id="tUse" style="left:180px;bottom:120px;display:none">Use</button>
+  <button id="tPause">II</button>
+</div>
+<div id="story"><p></p></div>
+<button id="skip" class="hidden">Skip</button>
+<div id="title" class="screen hidden">
+  <div class="logo">Emberveil</div>
+  <div class="sub">A tale of the fading wilds</div>
+  <div class="menu" id="tmenu"></div>
+  <div class="foot">An original open-world adventure · progress is saved in this browser</div>
+</div>
+<div id="menu" class="screen hidden"><button class="close" id="mclose">×</button><div class="tabs" id="mtabs"></div><div class="body" id="mbody"></div></div>
+<div id="over" class="screen hidden"><h1>You have fallen</h1><p>The wilds are cruel, but the Ember remembers you.</p><button class="mbtn main" id="revive">Rise again</button></div>
+<div id="win" class="screen hidden"><h1>The Ember Burns Again</h1><p>The Hollow Warden is gone, and warmth floods back into the wilds. Elder Maren will want to hear of this.</p><div class="stats" id="wstats"></div><button class="mbtn main" id="wcont">Keep exploring</button></div>
+<div id="fade"></div>
+<div id="loading"><div>Emberveil<div class="bar"><i id="lbar"></i></div></div></div>
+<script>
