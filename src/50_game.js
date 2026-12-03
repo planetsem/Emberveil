@@ -518,6 +518,21 @@ function fogFromStr(s) { resetFog(); FOG.fill(0); if (!s) return; const b = atob
 function fogToStr() { const bytes = new Uint8Array(Math.ceil(FOG.length / 8)); for (let i = 0; i < FOG.length; i++) if (FOG[i]) bytes[i >> 3] |= 1 << (i & 7); let s = ''; bytes.forEach(b => s += String.fromCharCode(b)); return btoa(s); }
 
 /* ---------- save / load ---------- */
+/* TEMP testing helper: unlock all progress, gear and upgrades, then reload into the save */
+function unlockAll() {
+  TOWERS.forEach(t => G.towers[t.id] = 1); SHRINES.forEach(s => { G.known[s.id] = true; G.shrines[s.id] = 1; });
+  G.known.blade = true; G.shards = SHRINES.length; G.barrier.down = true;
+  G.gems = Math.max(G.gems, 9999); G.maxArrows = 50; G.arrows = 50; G.potions = 5; G.satchel = false;
+  P.maxHp = Math.max(P.maxHp, 12 + SHRINES.length * 4 + 4); P.hp = P.maxHp; P.maxSta = Math.max(P.maxSta, 250); P.sta = P.maxSta;
+  LANTERNS.forEach(L => G.lanterns[L.id] = 1); G.quest.lant = Math.max(G.quest.lant || 0, 1); Object.assign(G.rewards, { l5: 1, l10: 1, l15: 1 });
+  const I = G.inv || (G.inv = newInventory());
+  for (const [id, d] of Object.entries(ITEMS)) {
+    if (d.cat === 'weapons' || d.cat === 'shields' || d.cat === 'bows') { if (!I[d.cat].some(x => x.id === id) && I[d.cat].length < MAX[d.cat]) I[d.cat].push({ id, dur: d.dur }); else { const x = I[d.cat].find(x => x.id === id); if (x) x.dur = d.dur; } }
+    else if (d.cat === 'mats') I.mats[id] = 20;
+  }
+  revealFog(0, 0, 2000, true); saveGame(); SFX.reveal(); toast('Everything unlocked · reloading');
+  setTimeout(() => location.reload(), 900);
+}
 function saveGame() {
   if (!G.started) return;
   store.set(SAVE, { v: 1, inv: G.inv, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, hp: P.hp, maxHp: P.maxHp, maxSta: P.maxSta, gems: G.gems, arrows: G.arrows, maxArrows: G.maxArrows, potions: G.potions, shards: G.shards, glider: HAS.glider, satchel: G.satchel,
@@ -764,9 +779,10 @@ function renderMenu() {
       [['Move', 'W A S D'], ['Camera', 'Mouse (click the game first)'], ['Sprint', 'Shift'], ['Jump / glide', 'Space, again in mid-air'], ['Attack', 'Left click or J'], ['Spin attack', 'Hold attack, release'], ['Shield / parry', 'Right click or K'], ['Roll', 'F or L'], ['Aim bow', 'Hold R, release to fire'], ['Lock on', 'Q'], ['Inventory', 'Tab or I'], ['Perfect dodge', 'Roll just before a hit, then attack'], ['Shield surf', 'Hold shield + jump while running'], ['Cook', 'E at a campfire or the hearthstone'], ['Interact / talk', 'E'], ['Red Tonic', '1'], ['Map', 'M'], ['Menu', 'Esc or P'], ['Zoom', 'Mouse wheel'], ['Camera (keys)', 'Arrow keys']];
     B.innerHTML = `<div class="ctl">${rows.map(([a, b]) => `<div><span>${a}</span><span class="kb">${b}</span></div>`).join('')}</div><p style="margin-top:16px;opacity:.75;line-height:1.5">Tip: climbing steep slopes, gliding and sprinting all use stamina. When the wheel turns red you are exhausted and must rest until it refills.</p>`;
   } else if (menuTab === 'system') {
-    B.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;max-width:320px;margin:20px auto"><button class="mbtn main" id="sysResume">Resume</button><button class="mbtn" id="sysSave">Save game</button><button class="mbtn" id="sysTitle">Save and return to title</button></div><div class="sh" style="text-align:center">Updates</div>${PATCH_NOTES.map(p => `<div class="qcard" style="max-width:560px;margin:10px auto"><h3>Version ${p.v} <small style="font:500 14px Alegreya Sans;color:#efe6cf;opacity:.6">${p.d}</small></h3><ul>${p.n.map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('')}`;
+    B.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;max-width:320px;margin:20px auto"><button class="mbtn main" id="sysResume">Resume</button><button class="mbtn" id="sysSave">Save game</button><button class="mbtn" id="sysTitle">Save and return to title</button><button class="mbtn" id="sysUnlock" style="border-color:#e9c46a;color:#e9c46a">Unlock everything (test)</button></div><div class="sh" style="text-align:center">Updates</div>${PATCH_NOTES.map(p => `<div class="qcard" style="max-width:560px;margin:10px auto"><h3>Version ${p.v} <small style="font:500 14px Alegreya Sans;color:#efe6cf;opacity:.6">${p.d}</small></h3><ul>${p.n.map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('')}`;
     $('#sysResume').onclick = closeMenu; $('#sysSave').onclick = () => { saveGame(); toast('Game saved'); SFX.ui(); };
     $('#sysTitle').onclick = () => { saveGame(); location.reload(); };
+    $('#sysUnlock').onclick = unlockAll;
   }
 }
 async function fastTravel(p) {
