@@ -983,7 +983,7 @@ async function boot() {
   safe('hero', heroUseModel); safe('enemies', () => ENEMIES.forEach(skinEnemy)); safe('npcs', upgradeNPCs); safe('villagers', addVillagers); safe('nature', upgradeVeg); safe('gather', spawnGatherables);
   { const n = Object.keys(MODEL_FILES).length, ok = n - ASSET.failed.length, f = $('#title .foot');
     if (f) f.innerHTML = `Version ${PATCH_NOTES[0].v} · ${ok}/${n} models loaded · ${ASSET.human ? 'realistic characters' : '<b style="color:#ff9a7a">realistic characters failed to load</b>'} · ${VEG_DET_ON ? 'detailed nature' : '<b style="color:#ff9a7a">detailed nature failed</b>'}`
-      + (ASSET.failed.length ? `<br><span style="color:#ff9a7a">Missing: ${ASSET.failed.join(', ')}</span>` : '') + (ASSET.errs ? `<br><span style="color:#ff9a7a">${ASSET.errs.join(' · ')}</span>` : ''); }
+      + (ASSET.failed.length ? `<br><span style="color:#ff9a7a">Missing: ${ASSET.failed.join(', ')} (${ASSET.failMsg})</span>` : '') + (ASSET.errs ? `<br><span style="color:#ff9a7a">${ASSET.errs.join(' · ')}</span>` : ''); }
   $('#invClose').onclick = closeInventory; $('#cookClose').onclick = closeCooking; $('#cookGo').onclick = doCook;
   addInter({ x: VILLAGE.x - 4, z: VILLAGE.z + 9.5, y: VY + 1, r: 1.8, label: () => 'Cook', act: openCooking });
   CAMPS.forEach(c => addInter({ x: c.x, z: c.z, y: c.y + 1, r: 2.6, label: () => c.cleared || c.enemies.every(e => !e.alive) ? 'Cook' : null, act: openCooking }));

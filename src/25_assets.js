@@ -16,13 +16,37 @@ const MODEL_FILES = {
 function loadAssets(onProgress) {
   const loader = new THREE.GLTFLoader(); const keys = Object.keys(MODEL_FILES); let done = 0;
   ASSET.failed = [];
-  // the artifact host throttles bursts of requests: load a few at a time and back off on failure
-  const one = (k, tries) => new Promise(res => {
-    loader.load('models/' + MODEL_FILES[k] + '.json', g => { ASSET.gltf[k] = g; done++; onProgress && onProgress(done / keys.length); res(); },
-      undefined, err => { console.warn('model failed', k, err && err.message); if (tries > 0) setTimeout(() => one(k, tries - 1).then(res), 700 * (6 - tries) * (6 - tries)); else { ASSET.failed.push(k); done++; onProgress && onProgress(done / keys.length); res(); } });
-  });
+  // The artifact host's security policy blocks images from data: URLs, so textures are decoded by hand
+  // (createImageBitmap on a Blob) and the glTF is parsed without them, then the maps are put back.
+  const b64 = u => { const i = u.indexOf(','), bin = atob(u.slice(i + 1)), a = new Uint8Array(bin.length); for (let j = 0; j < bin.length; j++) a[j] = bin.charCodeAt(j); return a; };
+  const decodeImg = async (uri, mime) => {
+    const blob = new Blob([b64(uri)], { type: mime || (uri.slice(5, uri.indexOf(';'))) });
+    if (self.createImageBitmap) { try { return await createImageBitmap(blob); } catch (e) { } }
+    return await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(blob); });
+  };
+  const loadOne = async k => {
+    const r = await fetch('models/' + MODEL_FILES[k] + '.json'); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const imgs = await Promise.all((j.images || []).map(im => im.uri && im.uri.startsWith('data:') ? decodeImg(im.uri, im.mimeType) : null));
+    const texs = (j.textures || []).map(t => { const im = imgs[t.source]; if (!im) return null; const tx = new THREE.Texture(im); tx.flipY = false; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.needsUpdate = true; return tx; });
+    const matTex = [];
+    (j.materials || []).forEach((m, i) => { const pb = m.pbrMetallicRoughness || {}; matTex[i] = pb.baseColorTexture ? texs[pb.baseColorTexture.index] : null;
+      delete pb.baseColorTexture; delete pb.metallicRoughnessTexture; delete m.normalTexture; delete m.occlusionTexture; delete m.emissiveTexture; m.name = `__m${i}__` + (m.name || ''); });
+    delete j.images; delete j.textures; delete j.samplers;
+    if (j.extensionsUsed) j.extensionsUsed = j.extensionsUsed.filter(e => e !== 'KHR_texture_transform');
+    const g = await new Promise((res, rej) => loader.parse(JSON.stringify(j), '', res, rej));
+    g.scene.traverse(o => { if (!o.material) return; for (const m of [].concat(o.material)) { const mm = /^__m(\d+)__/.exec(m.name); if (!mm) continue; m.name = m.name.slice(mm[0].length); const tx = matTex[+mm[1]]; if (tx) { m.map = tx; m.needsUpdate = true; } } });
+    return g;
+  };
+  const one = async (k, tries) => {
+    for (let t = 0; t <= tries; t++) {
+      try { ASSET.gltf[k] = await loadOne(k); break; }
+      catch (err) { console.warn('model failed', k, err && err.message); if (t === tries) { ASSET.failed.push(k); ASSET.failMsg = (err && err.message || String(err)).slice(0, 80); } else await new Promise(r => setTimeout(r, 600 * (t + 1))); }
+    }
+    done++; onProgress && onProgress(done / keys.length);
+  };
   const queue = keys.slice().sort((a, b) => (b === 'n_kit') - (a === 'n_kit')).reverse(); let qi = 0;
-  const worker = async () => { while (qi < queue.length) { const k = queue[qi++]; const m = document.getElementById('lmsg'); if (m) m.textContent = `Loading models ${done}/${keys.length}`; await one(k, 5); } };
+  const worker = async () => { while (qi < queue.length) { const k = queue[qi++]; const m = document.getElementById('lmsg'); if (m) m.textContent = `Loading models ${done}/${keys.length}`; await one(k, 2); } };
   return Promise.all([worker(), worker(), worker()]).then(() => {
     if (ASSET.gltf.anims) ASSET.gltf.anims.animations.forEach(c => ASSET.clips[c.name] = c);
     if (ASSET.gltf.anims_skel) ASSET.gltf.anims_skel.animations.forEach(c => ASSET.skelClips[c.name] = c);
