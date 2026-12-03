@@ -36,26 +36,29 @@ function saveCfg() { cfg.gfx = Object.assign({}, gfx); store.set(SKEY, cfg); }
 /* ---------- renderer ---------- */
 const canvas = $('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, .15, 1400);
-scene.fog = new THREE.Fog(0xbfd8e6, 60, gfx.view);
+scene.fog = new THREE.Fog(0xc4d2dc, 50, gfx.view);
 let autoScale = 1;
 const baseDPR = () => Math.min(window.devicePixelRatio || 1, 2);
 let composer = null, bloomPass = null, gradePass = null;
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, sat: { value: 1.08 }, vig: { value: .32 }, warm: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, sat: { value: 1.1 }, vig: { value: .38 }, warm: { value: 0 }, expo: { value: 1.15 } },
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform sampler2D tDiffuse;uniform float sat,vig,warm;varying vec2 vUv;
-  void main(){vec4 c=texture2D(tDiffuse,vUv);float l=dot(c.rgb,vec3(.299,.587,.114));c.rgb=mix(vec3(l),c.rgb,sat);
+  fragmentShader: `uniform sampler2D tDiffuse;uniform float sat,vig,warm,expo;varying vec2 vUv;
+  vec3 aces(vec3 x){x*=expo*.6;return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
+  void main(){vec4 c=texture2D(tDiffuse,vUv);c.rgb=aces(c.rgb);float l=dot(c.rgb,vec3(.299,.587,.114));c.rgb=mix(vec3(l),c.rgb,sat);
   c.rgb+=vec3(.04,.015,-.02)*warm;vec2 d=vUv-.5;c.rgb*=1.-dot(d,d)*vig*1.6;gl_FragColor=c;}`
 };
 function buildComposer() {
-  composer = null; bloomPass = null; gradePass = null;
+  composer = null; bloomPass = null; gradePass = null; renderer.toneMapping = THREE.ACESFilmicToneMapping;
   if (!gfx.bloom && !gfx.aa) return;
   try {
     const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
     const rt = new THREE.WebGLRenderTarget(sz.x, sz.y, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat });
+    renderer.toneMapping = THREE.NoToneMapping; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
     composer = new THREE.EffectComposer(renderer, rt);
     composer.addPass(new THREE.RenderPass(scene, camera));
     if (gfx.bloom) { bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(sz.x / 2, sz.y / 2), .42, .55, .8); composer.addPass(bloomPass); }
@@ -85,7 +88,9 @@ addEventListener('resize', applyRes);
 
 /* ---------- materials ---------- */
 const gradTex = (() => { const d = new Uint8Array([70, 70, 70, 255, 150, 150, 150, 255, 215, 215, 215, 255, 255, 255, 255, 255]); const t = new THREE.DataTexture(d, 4, 1, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
-const TOON = (c, o = {}) => new THREE.MeshToonMaterial(Object.assign({ color: c, gradientMap: gradTex }, o));
+/* realistic shading: physically based materials instead of cel bands, no ink outlines */
+const REAL = true;
+const TOON = (c, o = {}) => { if (!REAL) return new THREE.MeshToonMaterial(Object.assign({ color: c, gradientMap: gradTex }, o)); const q = Object.assign({ color: c, roughness: .86, metalness: 0 }, o); delete q.gradientMap; return new THREE.MeshStandardMaterial(q); };
 const outlineCache = {};
 function outlineMat(th) {
   if (!outlineCache[th]) outlineCache[th] = new THREE.ShaderMaterial({
@@ -95,7 +100,7 @@ function outlineMat(th) {
   });
   return outlineCache[th];
 }
-function addOutline(mesh, th = .035) { const o = new THREE.Mesh(mesh.geometry, outlineMat(th)); o.raycast = () => {}; mesh.add(o); return o; }
+function addOutline(mesh, th = .035) { if (REAL) return new THREE.Object3D(); const o = new THREE.Mesh(mesh.geometry, outlineMat(th)); o.raycast = () => {}; mesh.add(o); return o; }
 function M(geo, mat, x = 0, y = 0, z = 0, parent, ol) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; if (parent) parent.add(m); if (ol) addOutline(m, ol); return m; }
 const merge = gs => THREE.BufferGeometryUtils.mergeBufferGeometries(gs.map(g => g.index ? g : g), false);
 

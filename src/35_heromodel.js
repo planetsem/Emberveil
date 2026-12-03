@@ -11,24 +11,27 @@ function measureTip(obj) {
 }
 function heroUseModel() {
   if (!ASSET.ready || HV.on) return;
-  const m = cloneModel('hero'); if (!m) return;
+  const human = ASSET.human; HV.human = human;
+  const m = human ? buildHuman(HUMAN.hero) : cloneModel('hero'); if (!m) return;
   J.hips.visible = false;
   HV.tilt = new THREE.Group(); J.root.add(HV.tilt);
-  m.scale.setScalar(.8); HV.tilt.add(m); HV.model = m;
-  toonify(m);
-  HV.anim = new Animator(m, ASSET.clips);
-  const hr = findBone(m, 'handslot.r'), hl = findBone(m, 'handslot.l'), chest = findBone(m, 'chest');
-  HV.sword = itemModel('sword'); measureTip(HV.sword); if (hr) hr.add(HV.sword);
+  if (human) m.scale.setScalar(HUMAN_SCALE); else { m.scale.setScalar(.8); toonify(m); }
+  HV.tilt.add(m); HV.model = m;
+  HV.anim = new Animator(m, human ? humanLib() : ASSET.clips);
+  const hr = handBone(m, 'r'), hl = handBone(m, 'l'), chest = human ? m.userData.bones.spine_03 : findBone(m, 'chest');
+  HV.sword = seatItem(itemModel('sword'), 'weapon', m); measureTip(HV.sword); if (hr) hr.add(HV.sword);
   HV.sword.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(0xff7a2a); o.material.emissiveIntensity = 0; HV.swordMats.push(o.material); } });
-  HV.shield = itemModel('shield'); if (hl) hl.add(HV.shield);
+  HV.shield = seatItem(itemModel('shield'), 'shield', m); if (hl) hl.add(HV.shield);
   HV.bow = J.bow.clone(); HV.bow.position.set(0, 0, 0); HV.bow.rotation.set(0, 0, 0); HV.bow.scale.setScalar(1.15); HV.bow.visible = false; if (hr) hr.add(HV.bow);
-  HV.quiver = itemModel('quiver'); HV.chest = chest; if (chest) chest.add(HV.quiver);
+  HV.quiver = itemModel('quiver'); if (human) HV.quiver.scale.multiplyScalar(.75); HV.chest = chest; if (chest) chest.add(HV.quiver);
   m.traverse(o => { if (o.isMesh) o.castShadow = true; });
   HV.on = true;
   HV.anim.play('Idle');
+  if (human && chest) { HV.tilt.updateMatrixWorld(true); HV.tilt.getWorldQuaternion(_hvq1); _hvv.set(.1, 1.22, -.2); HV.tilt.localToWorld(_hvv); HV.quiver.position.copy(chest.worldToLocal(_hvv)); chest.getWorldQuaternion(_hvq2); _hvq3.setFromEuler(_hve.set(.12, 0, -.5)); HV.quiver.quaternion.copy(_hvq2.invert().multiply(_hvq1).multiply(_hvq3)); HV.quiverFixed = true; }
 }
+const _hvShQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 1.1, 0)), _hvq4 = new THREE.Quaternion();
 const _hvq1 = new THREE.Quaternion(), _hvq2 = new THREE.Quaternion(), _hvq3 = new THREE.Quaternion(), _hvv = new V3(), _hve = new THREE.Euler();
-const HCLIP = { atk: ['1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', '1H_Melee_Attack_Chop'] };
+const HCLIP = { atk: ['1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', '1H_Melee_Attack_Chop'], heavy: ['2H_Melee_Attack_Slice', '2H_Melee_Attack_Chop', '2H_Melee_Attack_Spinning'] };
 function heroAnimModel(dt, mlen, sprint) {
   const A = HV.anim, hs = Math.hypot(P.vel.x, P.vel.z);
   J.glider.visible = P.gliding;
@@ -36,31 +39,33 @@ function heroAnimModel(dt, mlen, sprint) {
   if (P.hurtT > .2 && G.time0 - HV.lastHurt > .4) { HV.lastHurt = G.time0; HV.hurtN++; }
   if (P.dead) A.play('Death_A', { once: true, fade: .1 });
   else if (P.state === 'ladder') { A.play('Walking_B', { ts: 1.4 }); tilt = .15; }
-  else if (P.swim) { A.play('Running_A', { ts: .45 + hs * .08 }); tilt = 1.05; }
+  else if (P.swim) { if (HV.human) A.play(hs > .6 ? 'Swim' : 'SwimIdle', { ts: .7 + hs * .06, fade: .3 }); else { A.play('Running_A', { ts: .45 + hs * .08 }); tilt = 1.05; } }
   else if (P.climb) { A.play('Walking_B', { ts: mlen > .1 ? 1.3 : .2 }); tilt = .45; }
   else if (P.gliding) A.play('Jump_Idle', { ts: .4 });
   else if (P.roll > 0) A.play('Dodge_Forward', { once: true, id: 'r' + P.atkId + Math.round(P.rollDir.x * 100), ts: A.dur('Dodge_Forward') / .5, fade: .06 });
-  else if (P.atk > 0) { const a = ATK[P.atk - 1], n = HCLIP.atk[P.atk - 1], d = A.dur(n); A.play(n, { once: true, id: P.atkId, ts: d * .78 / a.dur, at: d * .12, fade: .06 }); }
+  else if (P.atk > 0) { const hv = G.inv && heavyWeapon(), a = atkTable()[P.atk - 1], n = (hv ? HCLIP.heavy : HCLIP.atk)[P.atk - 1], d = A.dur(n); A.play(n, { once: true, id: P.atkId, ts: d * .78 / a.dur, at: d * .12, fade: .06 }); }
   else if (P.spin > 0) A.play('2H_Melee_Attack_Spin', { once: true, id: 's' + P.atkId, ts: A.dur('2H_Melee_Attack_Spin') / .55, fade: .05 });
   else if (P.charge > 0) A.play('2H_Melee_Idle', { fade: .12 });
   else if (P.hurtT > 0) A.play('Hit_A', { once: true, id: 'h' + HV.hurtN, ts: 1.6, fade: .05 });
-  else if (P.aim) A.play('1H_Ranged_Aiming', { fade: .12 });
+  else if (P.aim) A.play(HV.bowIsX ? '2H_Ranged_Aiming' : '1H_Ranged_Aiming', { fade: .12 });
+  else if (P.surf && HV.human) A.play('Surf', { fade: .15 });
   else if (P.shield) A.play('Blocking', { fade: .1 });
   else if (!P.onGround) A.play(P.vel.y > 2 ? 'Jump_Start' : 'Jump_Idle', { once: P.vel.y > 2, fade: .12 });
   else if (HV.oneShot && G.time0 < HV.oneShot.until) A.play(HV.oneShot.name, { once: true, id: HV.oneShot.id, fade: .1 });
   else if (hs > 7.5) A.play('Running_B', { ts: hs / 8.5, fade: .3 });
   else if (hs > 2.6) A.play('Running_A', { ts: Math.max(.75, hs / 5.6), fade: .28 });
   else if (hs > .4) A.play('Walking_A', { ts: Math.max(.6, hs / 1.8), fade: .28 });
-  else A.play('Idle', { fade: .35 });
+  else A.play(G.inv && heavyWeapon() ? '2H_Melee_Idle' : 'Idle', { fade: .35 });
   HV.tilt.rotation.x = lerp(HV.tilt.rotation.x, tilt, 1 - Math.exp(-8 * dt));
   if (HV.warpK) { if (HV.warpK > 0) { HV.warpS = Math.max(0, (HV.warpS ?? 1) - dt * 1.6); if (HV.warpS <= 0) HV.warpK = 0; } else { HV.warpS = Math.min(1, (HV.warpS ?? 0) + dt * 1.2); if (HV.warpS >= 1) HV.warpK = 0; } HV.tilt.scale.set(1 + (1 - (HV.warpS ?? 1)) * -.7, 1 + (1 - (HV.warpS ?? 1)) * 1.6, 1 + (1 - (HV.warpS ?? 1)) * -.7); HV.tilt.visible = (HV.warpS ?? 1) > .04; }
-  HV.tilt.position.y = P.swim ? .35 : 0;
-  HV.sword.visible = !P.aim; HV.bow.visible = P.aim;
+  HV.tilt.position.y = P.swim ? (HV.human ? .05 : .35) : 0;
+  HV.sword.visible = !P.aim && !(HV.human && P.swim); HV.bow.visible = P.aim; if (HV.shield && !P.surf) HV.shield.visible = !(G.inv && heavyWeapon()) && !(HV.human && (P.aim || P.swim));
   A.update(dt);
   // keep held/worn items aligned to the body, whatever the bone axes are
   HV.tilt.updateMatrixWorld(true); HV.tilt.getWorldQuaternion(_hvq1);
-  if (HV.bow.visible && HV.bow.parent) { HV.bow.parent.getWorldQuaternion(_hvq2); HV.bow.quaternion.copy(_hvq2.invert().multiply(_hvq1)); }
-  if (HV.chest) { _hvv.set(.13, 1.08, -.27); HV.tilt.localToWorld(_hvv); HV.quiver.position.copy(HV.chest.worldToLocal(_hvv)); HV.chest.getWorldQuaternion(_hvq2); _hvq3.setFromEuler(_hve.set(.12, 0, -.5)); HV.quiver.quaternion.copy(_hvq2.invert().multiply(_hvq1).multiply(_hvq3)); }
+  if (HV.bow.visible && HV.bow.parent && !HV.bowModelled) { HV.bow.parent.getWorldQuaternion(_hvq2); HV.bow.quaternion.copy(_hvq2.invert().multiply(_hvq1)); }
+  if (HV.human && HV.shield && HV.shield.parent && !P.surf) { HV.shield.parent.getWorldQuaternion(_hvq2); _hvq4.copy(_hvq1); if (!P.shield) _hvq4.multiply(_hvShQ); const tq = _hvq2.invert().multiply(_hvq4); HV.shield.quaternion.slerp(tq, 1 - Math.exp(-18 * dt)); }
+  if (HV.chest && !HV.quiverFixed) { if (HV.human) _hvv.set(.1, 1.22, -.2); else _hvv.set(.13, 1.08, -.27); HV.tilt.localToWorld(_hvv); HV.quiver.position.copy(HV.chest.worldToLocal(_hvv)); HV.chest.getWorldQuaternion(_hvq2); _hvq3.setFromEuler(_hve.set(.12, 0, -.5)); HV.quiver.quaternion.copy(_hvq2.invert().multiply(_hvq1).multiply(_hvq3)); }
   J.root.rotation.set(0, P.spin > 0 && false ? 0 : 0, 0);
   const blink = P.iframe > 0 && P.hurtT > -.55 && P.roll <= 0 && P.spin <= 0 && !P.dead;
   hero.visible = !blink || Math.floor(G.time0 * 18) % 2 === 0;

@@ -17,7 +17,10 @@ An original open-world action-adventure for the browser, inspired by classic Zel
 - `src/` — the source, split into parts (`00_head.html` markup + CSS, then JS: core, world, hero, enemies, game)
 - `tools/build.sh` — concatenates `src/` into the playable single file `index.html` and syntax-checks it
 - `index.html` — the built game (commit it after every build)
-- `models/` — rigged characters, animations and items from KayKit (CC0, by Kay Lousberg), repacked as self-contained glTF JSON
+- `models/` — repacked as self-contained glTF JSON:
+  - `h_*`, `hair_*`: human characters (Universal Base Characters + Modular Character Outfits – Fantasy) and animations (Universal Animation Library 1 & 2) by Quaternius, CC0
+  - `n_*`: trees, bushes, rocks and plants from the Stylized Nature MegaKit by Quaternius, CC0
+  - the rest: items, weapons and fallback characters from KayKit (CC0, by Kay Lousberg)
 - `music/` — soundtrack (mp3), one track per area plus combat and boss. Composed note by note in `tools/music/compose.py` and rendered with the FluidR3 GM soundfont (`apt install fluidsynth fluid-soundfont-gm`, `pip install mido numpy`, then `python3 tools/music/compose.py`)
 - `tests/smoke.py` — headless Playwright test (desktop + phone), fails on any page error, saves screenshots to `tests/out/`
 

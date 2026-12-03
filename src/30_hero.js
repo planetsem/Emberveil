@@ -131,21 +131,30 @@ const ATK = [
   { dur: .36, act: [.09, .2], dmg: 1, arc: 2.1, range: 2.7, k: [{ armRX: -1.6, armRY: 1.1, torsoY: .6, blade: 1.75 }, { armRX: -1.2, armRY: -1.4, torsoY: -.6, blade: 1.45 }] },
   { dur: .48, act: [.16, .28], dmg: 2, arc: 1.5, range: 3.0, k: [{ armRX: -3.0, armRY: -.2, torsoX: -.25, blade: .2 }, { armRX: -.7, armRY: 0, torsoX: .35, blade: 1.9 }] },
 ];
+const ATKH = [
+  { dur: .62, act: [.26, .4], dmg: 1.4, arc: 2.6, range: 3.3, k: [{ armRX: -2.4, armRY: -1.2, torsoY: -.7, blade: 1 }, { armRX: -1.1, armRY: 1.2, torsoY: .7, blade: 1.7 }] },
+  { dur: .62, act: [.26, .4], dmg: 1.4, arc: 2.2, range: 3.3, k: [{ armRX: -3, armRY: 0, blade: .2 }, { armRX: -.6, armRY: 0, blade: 1.9 }] },
+  { dur: .75, act: [.2, .55], dmg: 1.8, arc: TAU, range: 3.4, k: [{ armRX: -1.4, armRY: -1.5, blade: 1.6 }, { armRX: -1.4, armRY: 1.5, blade: 1.6 }] },
+];
+const ATKF = ATK.map(a => Object.assign({}, a, { dur: a.dur * .75, act: [a.act[0] * .75, a.act[1] * .75] }));
+function atkTable() { const d = typeof eqDef === 'function' && G.inv ? eqDef('weapons') : null; return d && d.heavy ? ATKH : d && d.fast ? ATKF : ATK; }
 function canAct() { return G.started && !G.paused && !G.dialog && !P.dead && !G.cine && P.state !== 'ladder'; }
 function startAttack() {
   if (!canAct() || P.swim || P.climb || P.roll > 0) return;
   if (P.gliding) { P.gliding = false; }
   if (P.aim) return;
+  if (G.flurry > 0) { doFlurry(); return; }
+  if (P.surf) return;
   if (!P.drawn) equip(true);
   P.drawT = 6;
-  if (P.atk > 0) { if (P.atkT > ATK[P.atk - 1].dur * .45 && P.atk < 3) P.atkQ = true; return; }
+  if (P.atk > 0) { if (P.atkT > atkTable()[P.atk - 1].dur * .45 && P.atk < 3) P.atkQ = true; return; }
   P.atk = 1; P.atkT = 0; P.atkId++; SFX.swing();
   if (P.lock && P.lock.alive) P.yaw = Math.atan2(P.lock.x - P.pos.x, P.lock.z - P.pos.z);
   else { const mv = moveInput(); if (mv.lengthSq() > .01) P.yaw = Math.atan2(mv.x, mv.z); }
 }
 function doRoll() {
   if (!canAct() || !P.onGround || P.roll > 0 || P.swim || P.climb || P.exhausted || P.sta < 10) return;
-  useSta(14); P.roll = .46; P.iframe = .42; P.atk = 0; P.charge = 0;
+  useSta(14); P.roll = .46; P.iframe = .42; P.atk = 0; P.charge = 0; P.rollT0 = G.time0;
   const mv = moveInput(); if (mv.lengthSq() < .01) mv.set(Math.sin(P.yaw), 0, Math.cos(P.yaw)); mv.normalize();
   P.rollDir.copy(mv); P.yaw = Math.atan2(mv.x, mv.z); SFX.roll();
 }
@@ -153,6 +162,8 @@ function doJump() {
   if (!canAct()) return;
   if (P.aim) return;
   if (P.climb) { if (P.sta > 15 && !P.exhausted) { useSta(18); P.vel.y = 8; P.climb = false; P.onGround = false; SFX.jump(); } return; }
+  if (P.surf) { endSurf(); P.vel.y = 8; P.onGround = false; SFX.jump(); return; }
+  if (inp.shield && P.onGround && G.inv && canBlock() && Math.hypot(P.vel.x, P.vel.z) > 1.5 && startSurf()) return;
   if ((P.onGround || P.coyote > 0) && !P.swim) { P.vel.y = 10.2; P.onGround = false; P.coyote = 0; P.airT = 0; SFX.jump(); return; }
   if (P.swim) return;
   if (!P.onGround && HAS.glider) { if (P.gliding) { P.gliding = false; } else if (P.sta > 1 && !P.exhausted && P.airT > .12) { P.gliding = true; SFX.glide(); P.atk = 0; } }
@@ -176,9 +187,10 @@ function hurtHero(q, sx, sz, opts = {}) {
   if (P.shield && front && !opts.unblockable) {
     const perfect = G.time0 - inp.shieldT < .22;
     if (perfect) { SFX.parry(); G.slow = .5; spawnBurst(P.pos.x + Math.sin(P.yaw), P.pos.y + 1.2, P.pos.z + Math.cos(P.yaw), 0xfff1b0, 18, 6, .12); toast('Perfect guard!'); return 'parry'; }
-    SFX.block(); hitSpark(P.pos.x + Math.sin(P.yaw) * .7, P.pos.y + 1.1, P.pos.z + Math.cos(P.yaw) * .7, 0xffe08a, 1.4); useSta(8); P.vel.x += dx / dl * 5; P.vel.z += dz / dl * 5; spawnBurst(P.pos.x + Math.sin(P.yaw) * .6, P.pos.y + 1.1, P.pos.z + Math.cos(P.yaw) * .6, 0xffe08a, 8, 4, .08);
+    if (G.inv) wear('shields', 1); SFX.block(); hitSpark(P.pos.x + Math.sin(P.yaw) * .7, P.pos.y + 1.1, P.pos.z + Math.cos(P.yaw) * .7, 0xffe08a, 1.4); useSta(8); P.vel.x += dx / dl * 5; P.vel.z += dz / dl * 5; spawnBurst(P.pos.x + Math.sin(P.yaw) * .6, P.pos.y + 1.1, P.pos.z + Math.cos(P.yaw) * .6, 0xffe08a, 8, 4, .08);
     return 'block';
   }
+  if (G.buff && G.buff.type === 'tough') q = Math.max(1, q - 2);
   P.hp = Math.max(0, P.hp - q); P.iframe = .9; P.hurtT = .35; P.atk = 0; P.charge = 0; P.gliding = false;
   P.vel.x = dx / dl * (opts.kb || 9); P.vel.z = dz / dl * (opts.kb || 9); if (P.onGround) P.vel.y = 4;
   CAM.shake = Math.max(CAM.shake, .45); G.hitstop = .07; SFX.hurt(); flashHurt();
@@ -190,16 +202,17 @@ function heroDie() { P.dead = true; P.atk = 0; P.gliding = false; SFX.die(); G.s
 function flashHurt() { const h = $('#hurt'); h.classList.add('on'); setTimeout(() => h.classList.remove('on'), 80); }
 
 /* ---------- bow ---------- */
-function aimStart() { if (!canAct() || P.swim || P.climb || P.roll > 0) return; if (G.arrows <= 0) { toast('No arrows left'); return; } P.aim = true; P.aimT = 0; P.atk = 0; holdBow(true); SFX.draw(); if (P.drawn) equip(false); }
+function aimStart() { if (!canAct() || P.swim || P.climb || P.roll > 0 || P.surf) return; if (G.inv && !equipped('bows')) { toast('No bow equipped'); return; } if (G.arrows <= 0) { toast('No arrows left'); return; } P.aim = true; P.aimT = 0; P.atk = 0; holdBow(true); SFX.draw(); if (P.drawn) equip(false); }
 function aimEnd(shoot = true) {
   if (!P.aim) return; P.aim = false;
-  if (shoot && P.aimT > .28 && G.arrows > 0) {
-    G.arrows--; SFX.bow();
+  const bd = G.inv ? eqDef('bows') : null;
+  if (shoot && P.aimT > (bd && bd.xbow ? .5 : bd && bd.p >= 3 && !bd.xbow ? .2 : .28) && G.arrows > 0) {
+    G.arrows--; SFX.bow(); if (G.inv) wear('bows', 1);
     const dir = new V3(); camera.getWorldDirection(dir);
     const from = new V3(P.pos.x, P.pos.y + 1.45, P.pos.z).addScaledVector(new V3(Math.sin(P.yaw), 0, Math.cos(P.yaw)), .5);
     const aimPt = camera.position.clone().addScaledVector(dir, 70);
     const v = aimPt.sub(from).normalize().multiplyScalar(62);
-    fireArrow(from, v, 'hero', 2);
+    fireArrow(from, v, 'hero', bd ? bd.p : 2);
   }
   setTimeout(() => { if (!P.aim) holdBow(false); }, 250);
 }
@@ -213,8 +226,10 @@ function updateHero(dt) {
   P.iframe -= dt; P.hurtT -= dt; P.drawT -= dt; P.staDelay -= dt; P.coyote -= dt;
   if (P.drawn && P.drawT < 0 && !P.lock && !P.shield && P.atk === 0) equip(false);
   if (P.state === 'ladder') return updateLadder(dt);
+  if (P.surf) return updateSurf(dt);
+  if (P.flurryHits > 0) { updateFlurry(dt); hero.position.copy(P.pos); hero.rotation.y = P.yaw; animateHero(dt, 0, false); return; }
   const mv = moveInput(), mlen = mv.length();
-  P.shield = inp.shield && canAct() && !P.aim && !P.swim && !P.climb && P.roll <= 0 && P.atk === 0 && !P.gliding;
+  P.shield = inp.shield && (!G.inv || canBlock()) && canAct() && !P.aim && !P.swim && !P.climb && P.roll <= 0 && P.atk === 0 && !P.gliding;
   if (P.shield && !P.drawn) equip(true); if (P.shield) P.drawT = 4;
   const sprint = (keys.ShiftLeft || keys.ShiftRight || inp.sprint) && mlen > .2 && !P.exhausted && !P.shield && !P.aim && P.atk === 0 && P.charge <= 0;
   if (P.lock && (!P.lock.alive || P.lock.pos.distanceTo(P.pos) > 32)) setLock(null);
@@ -232,20 +247,21 @@ function updateHero(dt) {
   let speed = 5.4;
   if (sprint) speed = 9.2; if (P.shield) speed = 2.6; if (P.aim) speed = 2.8; if (P.exhausted) speed = 3.2; if (P.charge > 0) speed = 1.6;
   if (P.swim) speed = sprint ? 5.2 : 3.2;
+  if (G.buff && G.buff.type === 'swift') speed *= 1.25; if (heavyWeapon && G.inv && heavyWeapon() && P.atk > 0) speed *= .6;
   const target = mv.clone().multiplyScalar(speed);
 
   if (P.roll > 0) {
     P.roll -= dt; const k = P.roll / .46; target.copy(P.rollDir).multiplyScalar(5 + k * 8);
     P.vel.x = target.x; P.vel.z = target.z;
   } else if (P.atk > 0) {
-    const a = ATK[P.atk - 1]; P.atkT += dt;
+    const a = atkTable()[P.atk - 1]; P.atkT += dt;
     const fwd = P.atkT < a.act[1] ? 3.2 : 0;
     P.vel.x = lerp(P.vel.x, Math.sin(P.yaw) * fwd, 1 - Math.exp(-14 * dt)); P.vel.z = lerp(P.vel.z, Math.cos(P.yaw) * fwd, 1 - Math.exp(-14 * dt));
     if (P.atkT >= a.act[0] && P.atkT <= a.act[1]) swordHits(a);
     if (P.atkT >= a.dur) { if (P.atkQ && P.atk < 3) { P.atk++; P.atkT = 0; P.atkQ = false; P.atkId++; SFX.swing(); const mv2 = moveInput(); if (P.lock && P.lock.alive) P.yaw = Math.atan2(P.lock.x - P.pos.x, P.lock.z - P.pos.z); else if (mv2.lengthSq() > .01) P.yaw = Math.atan2(mv2.x, mv2.z); } else { P.atk = 0; P.atkQ = false; } }
   } else if (P.spin > 0) {
     P.spin -= dt; P.vel.x *= .9; P.vel.z *= .9;
-    if (P.spin > .1) swordHits({ dmg: 2, arc: TAU, range: 3.3, spin: true });
+    if (P.spin > .1) swordHits({ dmg: 2, arc: TAU, range: heavyWeapon && G.inv && heavyWeapon() ? 4 : 3.3, spin: true });
   } else {
     const acc = P.onGround || P.swim ? 13 : (P.gliding ? 2.2 : 3.2);
     if (P.gliding) { const gs = 9.5; const fw = new V3(Math.sin(P.yaw), 0, Math.cos(P.yaw)); const dir = mlen > .1 ? mv.clone().normalize() : fw; target.copy(dir).multiplyScalar(mlen > .1 ? gs : 6.5); }
@@ -315,7 +331,7 @@ function updateHero(dt) {
   animateHero(dt, mlen, sprint);
   // trail
   if (HV.on) heroSwordPoints(_base, _tip); else { J.blade.getWorldPosition(_base); _tip.set(0, .5, 0); J.blade.localToWorld(_tip); _base.set(0, -.35, 0); J.blade.localToWorld(_base); }
-  swordTrail.push(_base, _tip, (P.atk > 0 && P.atkT < ATK[P.atk - 1].act[1] + .06) || P.spin > 0);
+  swordTrail.push(_base, _tip, (P.atk > 0 && P.atkT < atkTable()[P.atk - 1].act[1] + .06) || P.spin > 0 || P.flurryHits > 0);
   HMAT.steel.emissiveIntensity = P.charge > .45 ? .8 + Math.sin(G.time0 * 30) * .3 : P.charge > 0 ? .3 : 0;
   // footsteps
   if (P.onGround && mlen > .2 && P.atk === 0) { P.stepT -= dt * (sprint ? 1.6 : 1); if (P.stepT < 0) { SFX.step(); P.stepT = .32; const wet = getFloor(P.pos.x, P.pos.z) < SEA + .25; if (wet) { SFX.splash(); spawnBurst(P.pos.x, SEA + .05, P.pos.z, 0xd8f0ff, 6, 2.5, .07); } else if (sprint || typeAt(P.pos.x, P.pos.z) === 1 || typeAt(P.pos.x, P.pos.z) === 2) spawnBurst(P.pos.x - Math.sin(P.yaw) * .3, P.pos.y + .1, P.pos.z - Math.cos(P.yaw) * .3, typeAt(P.pos.x, P.pos.z) === 2 ? 0xe8d8a8 : 0xc8b490, sprint ? 3 : 2, 1.2, .14, { grav: -.5, lifeK: 1.3 }); } }
@@ -332,13 +348,13 @@ function swordHits(a) {
     const dx = e.x - P.pos.x, dz = e.z - P.pos.z, d = Math.hypot(dx, dz);
     if (d > a.range + e.r || Math.abs(e.y + e.h * .5 - (P.pos.y + 1)) > e.h + 1.2) continue;
     if (!a.spin && Math.abs(angDiff(P.yaw, Math.atan2(dx, dz))) > a.arc / 2 + .3) continue;
-    e.hitBy = P.atkId; hitEnemy(e, a.dmg, dx / (d || 1), dz / (d || 1), 'sword');
+    e.hitBy = P.atkId; hitEnemy(e, a.dmg * (G.inv ? weaponPower() : 1), dx / (d || 1), dz / (d || 1), 'sword'); if (G.inv && P.woreId !== P.atkId) { P.woreId = P.atkId; wear('weapons', 1); }
   }
   for (const h of HITTABLES) {
     if (h.dead || h.hitBy === P.atkId) continue; const dx = h.x - P.pos.x, dz = h.z - P.pos.z, d = Math.hypot(dx, dz);
     if (d > a.range + h.r || Math.abs(h.y - (P.pos.y + 1)) > 2.2) continue;
     if (!a.spin && Math.abs(angDiff(P.yaw, Math.atan2(dx, dz))) > a.arc / 2 + .3) continue;
-    h.hitBy = P.atkId; h.onHit(a.dmg, 'sword');
+    h.hitBy = P.atkId; h.onHit(a.dmg * (G.inv ? weaponPower() : 1), 'sword'); if (G.inv && P.woreId !== P.atkId) { P.woreId = P.atkId; wear('weapons', 1); }
   }
   for (const pr of PROJ) { if (pr.owner !== 'enemy' || !pr.reflectable) continue; if (pr.pos.distanceTo(_v.set(P.pos.x + fx, P.pos.y + 1.2, P.pos.z + fz)) < 1.8) reflectProj(pr); }
   if (P.onGround) { const c = cutGrass(P.pos.x + fx * 1.2, P.pos.z + fz * 1.2, a.range, P.yaw, a.arc); if (c > 2 && Math.random() < .04 * c) dropPickup(P.pos.x + fx * 1.8, P.pos.y + .5, P.pos.z + fz * 1.8, Math.random() < .7 ? 'gem' : 'heart', 1); }

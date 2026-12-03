@@ -75,6 +75,16 @@ const SKIN_OF = { grub: r => r === 'thorn' || r === 'hills' ? ['sk_minion', 's_b
 function skinEnemy(e) {
   if (!ASSET.ready || e.skin || !SKIN_OF[e.type]) return;
   const [mk, wr, wl] = SKIN_OF[e.type](regionAt(e.x, e.z).id);
+  if (ASSET.human) {
+    const spec = e.type === 'archer' ? HUMAN.hollowArcher : e.type === 'brute' ? HUMAN.brute : mk === 'sk_minion' ? HUMAN.hollowF : HUMAN.hollow;
+    const m = buildHuman(spec); if (!m) return;
+    e.body.children.forEach(c => c.visible = false); m.scale.setScalar(e.type === 'brute' ? 1 : .97); e.body.add(m);
+    e.mats = m.userData.mats;
+    const hr = handBone(m, 'r'), hl = handBone(m, 'l');
+    const ws = e.type === 'brute' ? .7 : 1; if (wr && hr) hr.add(seatItem(itemModel(wr, ws), e.type === 'archer' ? 'xbow' : 'weapon', m)); if (wl && hl) hl.add(seatItem(itemModel(wl, ws), 'shield', m));
+    e.skin = { m, anim: new Animator(m, e.type === 'archer' ? humanLib() : hollowLib()), hitN: 0, atkN: 0, last: '' };
+    e.skin.anim.play('Idle', { at: Math.random() * 2 }); return;
+  }
   const m = cloneModel(mk); if (!m) return;
   e.body.children.forEach(c => c.visible = false);
   m.scale.setScalar(.95); e.body.add(m);
@@ -96,7 +106,7 @@ function animSkin(e, dt, st, moving) {
     if (T.ranged) A.play(st === 'windup' ? '2H_Ranged_Aiming' : '2H_Ranged_Shoot', { once: st === 'attack', fade: .1 });
     else { const n = e.type === 'brute' ? '2H_Melee_Attack_Chop' : '1H_Melee_Attack_Chop', d = A.dur(n); A.play(n, { once: true, id: S.atkN, ts: d * .48 / (T.tw + .1), fade: .08 }); }
   } else A.play('Idle_Combat');
-  if (Math.hypot(P.pos.x - e.x, P.pos.z - e.z) < 80) A.update(dt);
+  if (Math.hypot(P.pos.x - e.x, P.pos.z - e.z) < 80) { A.update(dt); if (S.m.userData.bones) alignHeld(S.m); }
 }
 
 /* ---------- enemy types ---------- */
@@ -223,7 +233,8 @@ function updEnemy(e, dt, dx, dz, d) {
     case 'attack': {
       if (!T.ranged && !e.didHit && e.st > .05 && e.st < .25) {
         const reach = T.atkR + .5;
-        if (d < reach && Math.abs(angDiff(e.yaw, Math.atan2(dx, dz))) < 1.2 && Math.abs(P.pos.y - e.y) < 2.5) { e.didHit = true; const r = hurtHero(T.dmg, e.x, e.z); if (r === 'parry') { e.stun = 1.4; e.state = 'recover'; e.st = 0; e.flash = .2; e.vx = -dx / d * 7; e.vz = -dz / d * 7; } }
+        if (P.roll > 0 && G.time0 - (P.rollT0 || 0) < .32 && d < reach + 1.2 && !e.didHit) { e.didHit = true; perfectDodge(e); }
+        else if (d < reach && Math.abs(angDiff(e.yaw, Math.atan2(dx, dz))) < 1.2 && Math.abs(P.pos.y - e.y) < 2.5) { e.didHit = true; const r = hurtHero(T.dmg, e.x, e.z); if (r === 'parry') { e.stun = 1.4; e.state = 'recover'; e.st = 0; e.flash = .2; e.vx = -dx / d * 7; e.vz = -dz / d * 7; } }
         if (e.type === 'brute' && e.st > .12 && !e.slam) { e.slam = true; CAM.shake = Math.max(CAM.shake, .35); SFX.boom(); spawnBurst(e.x + Math.sin(e.yaw) * 2.5, e.y + .2, e.z + Math.cos(e.yaw) * 2.5, 0xc8b89a, 14, 5, .18); }
       }
       if (e.st > .35) { e.state = 'recover'; e.st = 0; e.slam = false; }
@@ -385,8 +396,11 @@ function spawnBoss() {
   const e = Object.assign({ type: 'warden', boss: true, T: { fly: false }, x: ARENA.x, z: ARENA.z - 14, y: ARENA.y, pos: new V3(), yaw: 0, hp: 60, maxHp: 60, alive: true, state: 'intro', st: 0, phase: 0, poise: 0, stun: 0, flash: 0, vx: 0, vz: 0, wave: null, summoned: false, home: { x: ARENA.x, z: ARENA.z } }, m);
   e.alert = new THREE.Sprite(alertMat); e.alert.visible = false; e.hpBg = e.hpFg = { visible: false };
   if (ASSET.ready) {
-    const sm = cloneModel('sk_warrior');
-    if (sm) { e.body.children.forEach(c => c.visible = false); sm.scale.setScalar(2.05); e.body.add(sm); e.mats = toonify(sm, { tint: 0x8a7a80 });
+    const sm = ASSET.human ? buildHuman(HUMAN.warden) : cloneModel('sk_warrior');
+    if (sm && ASSET.human) { e.body.children.forEach(c => c.visible = false); sm.scale.setScalar(2.1); e.body.add(sm); e.mats = sm.userData.mats;
+      const hr = handBone(sm, 'r'); if (hr) hr.add(seatItem(itemModel('w_claymore') || itemModel('s_axe', 1.5), 'weapon', sm));
+      e.skin = { m: sm, anim: new Animator(sm, humanLib()) }; e.skin.anim.play('Skeletons_Awaken_Floor', { once: true, ts: .8 }); }
+    else if (sm) { e.body.children.forEach(c => c.visible = false); sm.scale.setScalar(2.05); e.body.add(sm); e.mats = toonify(sm, { tint: 0x8a7a80 });
       const hr = findBone(sm, 'handslot.r'); if (hr) { const ax = itemModel('s_axe', 1.5); hr.add(ax); }
       sm.traverse(o => { if (o.isMesh && /Eyes/.test(o.name)) o.material = new THREE.MeshBasicMaterial({ color: 0xff6020, skinning: !!o.isSkinnedMesh, toneMapped: false }); });
       e.skin = { m: sm, anim: new Animator(sm, ASSET.clips) }; e.skin.anim.play('Skeletons_Awaken_Floor', { once: true, ts: .8 }); }
@@ -433,6 +447,7 @@ function updateBoss(e, dt) {
     case 'roar': aR.rotation.set(-2.6, 0, -.6); aL.rotation.set(-2.6, 0, .6); e.head.rotation.x = -.4; if (e.st < .1) { SFX.boom(); CAM.shake = .6; } if (e.st > 1.6) { for (let i = 0; i < 3; i++) { const a = i / 3 * TAU; const w = spawnEnemy('wisp', ARENA.x + Math.cos(a) * 15, ARENA.z + Math.sin(a) * 15, { trial: true }); w.state = 'chase'; } e.state = 'walk'; e.st = 0; e.head.rotation.x = 0; } break;
     case 'windSweep': face(5); aR.rotation.set(-1.4, -1.6, 0); e.torso.rotation.y = -.6; if (e.st > .75) { e.state = 'sweep'; e.st = 0; e.didHit = false; SFX.swing(); } break;
     case 'sweep': { const k = Math.min(1, e.st / .25); aR.rotation.set(-1.4, lerp(-1.6, 1.6, k), 0); e.torso.rotation.y = lerp(-.6, .7, k);
+      if (!e.didHit && e.st > .06 && e.st < .25 && d < 8.6 && P.roll > 0 && G.time0 - (P.rollT0 || 0) < .32) { e.didHit = true; perfectDodge(e); }
       if (!e.didHit && e.st > .06 && e.st < .25 && d < 7.6 && Math.abs(angDiff(e.yaw, Math.atan2(dx, dz))) < 1.8 && P.pos.y - e.y < 3) { e.didHit = true; const r = hurtHero(6, e.x, e.z, { kb: 14 }); if (r === 'parry') { e.state = 'stunned'; e.st = 0; } }
       if (e.st > 1.0) { e.state = 'walk'; e.st = 0; } break; }
     case 'windSlam': face(3); aR.rotation.set(-3, 0, -.1); e.body.position.y = Math.min(1, e.st) * .4; if (e.st > .9) { e.state = 'slam'; e.st = 0; e.didHit = false; } break;

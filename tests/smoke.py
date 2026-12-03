@@ -71,7 +71,8 @@ async def run(W, H, tag):
             await pg.screenshot(path=str(OUT / f'{tag}_9_settings.png'))
             await pg.click('[data-t=inv]'); await pg.wait_for_timeout(300)
             await pg.screenshot(path=str(OUT / f'{tag}_10_inv.png'))
-            await pg.click('#mclose'); await pg.wait_for_timeout(300)
+            if await pg.is_visible('#invClose'): await pg.evaluate('closeInventory(); 0'); await pg.wait_for_timeout(300)
+            if await pg.is_visible('#mclose'): await pg.click('#mclose'); await pg.wait_for_timeout(300)
             # night at lake shrine
             await pg.evaluate("__ev.G.clock=22; const s=__ev.SHRINES[1]; __ev.teleport(s.x-12, s.z+12); __ev.CAM.yaw=Math.atan2(-12,12)+Math.PI")
             await pg.wait_for_timeout(2500); await pg.screenshot(path=str(OUT / f'{tag}_11_night.png'))

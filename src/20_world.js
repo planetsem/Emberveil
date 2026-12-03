@@ -105,7 +105,7 @@ function typeAt(x, z) { const ix = Math.floor((x + HALF) / TR), iz = Math.floor(
 
 /* ---------- terrain colors ---------- */
 const C = (h) => new THREE.Color(h);
-const COL = { g1: C(0x7fb34a), g2: C(0x9cc456), g3: C(0x5e9a3f), gold: C(0xc9b65a), forest: C(0x4f7d36), road: C(0xc7a674), sand: C(0xe2d09a), rock: C(0x8b8378), rock2: C(0x6f6a66), snow: C(0xf2f5f7), marsh: C(0x7c8f4e), mud: C(0x6f5a3c), under: C(0x5a7d78) };
+const COL = { g1: C(0x6a9a3c), g2: C(0x86a84c), g3: C(0x4e7f34), gold: C(0xb4a256), forest: C(0x41662c), road: C(0xc7a674), sand: C(0xe2d09a), rock: C(0x8b8378), rock2: C(0x6f6a66), snow: C(0xf2f5f7), marsh: C(0x7c8f4e), mud: C(0x6f5a3c), under: C(0x5a7d78) };
 const _c = new THREE.Color(), _c2 = new THREE.Color();
 function groundColor(x, z, h, ny, out) {
   const n = fbm(x / 35, z / 35, 2), n2 = vnoise(x / 7, z / 7);
@@ -207,7 +207,7 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.Sha
   gl_FragColor=vec4(c,1.);}`
 }));
 sky.renderOrder = -10; scene.add(sky);
-const hemi = new THREE.HemisphereLight(0xdfefff, 0x6b7a4a, .55); scene.add(hemi);
+const hemi = new THREE.HemisphereLight(0xd4e4f4, 0x5a5a40, .6); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1d6, 1.0);
 sun.shadow.camera.left = sun.shadow.camera.bottom = -42; sun.shadow.camera.right = sun.shadow.camera.top = 42;
 sun.shadow.camera.near = 1; sun.shadow.camera.far = 260; sun.shadow.bias = -.0006; sun.shadow.normalBias = .03;
@@ -218,6 +218,7 @@ const clouds = (() => {
   const parts = []; for (let i = 0; i < 6; i++) { const g = new THREE.SphereGeometry(1, 9, 7); g.scale(rand(1, 1.6), rand(.55, .8), rand(.9, 1.3)); g.translate((i - 2.5) * .9, rand(-.1, .25), rand(-.4, .4)); parts.push(g); }
   const geo = merge(parts); const n = 46;
   const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8090a0, emissiveIntensity: .35, transparent: true, opacity: .92, fog: false }), n);
+  im.visible = !REAL;
   const d = []; const m = new THREE.Matrix4();
   for (let i = 0; i < n; i++) { const c = { x: rand(-900, 900), z: rand(-900, 900), y: rand(170, 260), s: rand(14, 30), sp: rand(1.5, 3.5) }; d.push(c); }
   im.userData.d = d; im.frustumCulled = false; scene.add(im);
@@ -469,8 +470,14 @@ for (let gz = -HALF + 4; gz < HALF - 4; gz += 6.5) for (let gx = -HALF + 4; gx <
   if (t === 4) k = 'pine';
   TREES.push({ x, z, h, k, s: sr(.8, 1.35) });
 }
-const VEG_CHUNKS = [];
-function cullVeg(cx, cz) { const far = gfx.view + 60; for (const im of VEG_CHUNKS) { const c = im.userData.c; im.visible = Math.hypot(c.x - cx, c.z - cz) - c.r < far; } }
+const VEG_CHUNKS = [], VEG_CH = 100;
+let VEG_PAINT = null; const VEG_DET = {}; let VEG_DET_ON = false;
+function cullVeg(cx, cz) {
+  const far = gfx.view + 60, near = gfx.view > 600 ? 150 : gfx.view > 400 ? 115 : 80;
+  for (const im of VEG_CHUNKS) { const c = im.userData.c, d = Math.hypot(c.x - cx, c.z - cz) - c.r; const det = VEG_DET_ON && VEG_DET[im.userData.ck];
+    im.visible = d < far && !(det && (im.userData.name === 'rock' || d < near)); }
+  if (VEG_DET_ON) for (const ck in VEG_DET) { const D = VEG_DET[ck], d = Math.hypot(D.c.x - cx, D.c.z - cz) - D.c.r; for (const im of D.meshes) im.visible = im.userData.always ? d < far : d < near; }
+}
 (function buildVeg() {
   const trunk = new THREE.CylinderGeometry(.28, .42, 3.2, 7); trunk.translate(0, 1.5, 0);
   const oakC = merge([new THREE.SphereGeometry(2.1, 9, 6).translate(0, 4.4, 0), new THREE.SphereGeometry(1.5, 7, 5).translate(1.3, 3.8, .5), new THREE.SphereGeometry(1.4, 7, 5).translate(-1.2, 4, -.6), new THREE.SphereGeometry(1.3, 7, 5).translate(.2, 5.4, -.3)]);
@@ -486,7 +493,7 @@ function cullVeg(cx, cz) { const far = gfx.view + 60; for (const im of VEG_CHUNK
     bush: { geo: bushG, mat: TOON(0xffffff), list: TREES.filter(t => t.k === 'bush') },
     rock: { geo: rockG, mat: TOON(0xffffff), list: TREES.filter(t => t.k === 'rock') },
   };
-  const paint = (mat, sway, lo, hi) => { mat.onBeforeCompile = sh => { sh.uniforms.uTime = grassU.uTime;
+  const paint = VEG_PAINT = (mat, sway, lo, hi) => { mat.onBeforeCompile = sh => { sh.uniforms.uTime = grassU.uTime;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;varying float vNy;varying float vLy;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
       vLy=position.y;
@@ -506,13 +513,13 @@ function cullVeg(cx, cz) { const far = gfx.view + 60; for (const im of VEG_CHUNK
   defs.birch.mat = TOON(0xffffff); paint(defs.birch.mat, .06, .65, 1.15);
   defs.bush.mat = TOON(0xffffff); paint(defs.bush.mat, 0, .68, 1.12);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
-  const CH = 200, chunks = {};
-  for (const [name, d] of Object.entries(defs)) for (const t of d.list) { const k = name + '|' + Math.floor((t.x + HALF) / CH) + ',' + Math.floor((t.z + HALF) / CH); (chunks[k] = chunks[k] || { name, d, list: [] }).list.push(t); }
+  const CH = VEG_CH, chunks = {};
+  for (const [name, d] of Object.entries(defs)) for (const t of d.list) { const ck = Math.floor((t.x + HALF) / CH) + ',' + Math.floor((t.z + HALF) / CH), k = name + '|' + ck; (chunks[k] = chunks[k] || { name, d, ck, list: [] }).list.push(t); }
   for (const [key, ch] of Object.entries(chunks)) {
     const name = ch.name, d = ch.d;
     const geo = d.geo.clone(); let cx = 0, cz = 0; ch.list.forEach(t => { cx += t.x; cz += t.z; }); cx /= ch.list.length; cz /= ch.list.length;
     let rad = 0; ch.list.forEach(t => rad = Math.max(rad, Math.hypot(t.x - cx, t.z - cz))); geo.boundingSphere = new THREE.Sphere(new V3(cx, 30, cz), rad + 40);
-    const im = new THREE.InstancedMesh(geo, d.mat, ch.list.length); im.userData.c = { x: cx, z: cz, r: rad };
+    const im = new THREE.InstancedMesh(geo, d.mat, ch.list.length); im.userData.c = { x: cx, z: cz, r: rad }; im.userData.ck = ch.ck; im.userData.name = name;
     VEG_CHUNKS.push(im);
     ch.list.forEach((t, i) => {
       const s = t.s, ry = hash2(Math.round(t.x * 10), Math.round(t.z * 10)) * TAU;
