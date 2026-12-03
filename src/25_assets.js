@@ -16,11 +16,14 @@ const MODEL_FILES = {
 function loadAssets(onProgress) {
   const loader = new THREE.GLTFLoader(); const keys = Object.keys(MODEL_FILES); let done = 0;
   ASSET.failed = [];
+  // the artifact host throttles bursts of requests: load a few at a time and back off on failure
   const one = (k, tries) => new Promise(res => {
     loader.load('models/' + MODEL_FILES[k] + '.json', g => { ASSET.gltf[k] = g; done++; onProgress && onProgress(done / keys.length); res(); },
-      undefined, err => { console.warn('model failed', k, err && err.message); if (tries > 0) setTimeout(() => one(k, tries - 1).then(res), 800); else { ASSET.failed.push(k); done++; onProgress && onProgress(done / keys.length); res(); } });
+      undefined, err => { console.warn('model failed', k, err && err.message); if (tries > 0) setTimeout(() => one(k, tries - 1).then(res), 700 * (6 - tries) * (6 - tries)); else { ASSET.failed.push(k); done++; onProgress && onProgress(done / keys.length); res(); } });
   });
-  return Promise.all(keys.map(k => one(k, 2))).then(() => {
+  const queue = keys.slice().sort((a, b) => (b === 'n_kit') - (a === 'n_kit')).reverse(); let qi = 0;
+  const worker = async () => { while (qi < queue.length) { const k = queue[qi++]; const m = document.getElementById('lmsg'); if (m) m.textContent = `Loading models ${done}/${keys.length}`; await one(k, 5); } };
+  return Promise.all([worker(), worker(), worker()]).then(() => {
     if (ASSET.gltf.anims) ASSET.gltf.anims.animations.forEach(c => ASSET.clips[c.name] = c);
     if (ASSET.gltf.anims_skel) ASSET.gltf.anims_skel.animations.forEach(c => ASSET.skelClips[c.name] = c);
     ASSET.hclips = {}; ['h_anims1', 'h_anims2', 'h_anims3', 'h_anims4'].forEach(k => ASSET.gltf[k] && ASSET.gltf[k].animations.forEach(c => ASSET.hclips[c.name] = c));
