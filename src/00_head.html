@@ -172,6 +172,7 @@ body.touch.playing:not(.cine) #touch{display:block}
 .tb svg{width:26px;height:26px}
 .tb.on{background:var(--paper);color:var(--ink)}
 .tb.big{width:82px;height:82px}
+#tBag{position:absolute;left:calc(50% + 34px);top:max(10px,env(safe-area-inset-top));width:44px;height:44px;border-radius:50%;background:rgba(20,17,13,.6);border:2px solid rgba(239,230,207,.7);pointer-events:auto;color:#efe6cf;display:grid;place-items:center}#tBag svg{width:24px;height:24px}
 #tPause{position:absolute;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);width:44px;height:44px;border-radius:50%;background:rgba(20,17,13,.6);border:2px solid rgba(239,230,207,.7);pointer-events:auto;font-weight:800}
 body.touch #prompt{bottom:auto;top:58%}
 body.touch #prompt kbd{display:none}
@@ -331,6 +332,7 @@ body.touch #prompt kbd{display:none}
 #cookRes .dish{display:flex;gap:14px;align-items:center;justify-content:center;margin-top:12px;animation:dlgin .4s}
 #cookRes .dish svg{width:72px;height:72px}#cookRes h3{font:700 22px 'Alegreya SC';color:#fff3d6;text-align:left}#cookRes p{text-align:left;opacity:.85}
 /* buffs, flurry, icon toasts */
+#gear{position:absolute;right:max(22px,env(safe-area-inset-right));bottom:22px;display:flex;gap:10px;pointer-events:none}#gear .g{pointer-events:auto;cursor:pointer;width:58px;height:58px;border-radius:50%;background:rgba(20,17,13,.62);border:2px solid rgba(239,230,207,.35);display:grid;place-items:center;position:relative;box-shadow:0 2px 10px rgba(0,0,0,.35)}#gear .g svg{width:36px;height:36px}#gear .g.none{opacity:.35}#gear .g kbd{position:absolute;top:-7px;left:-4px;font:700 10px 'Alegreya Sans';background:#efe6cf;color:#14110d;border-radius:5px;padding:1px 5px}#gear .g .dr{position:absolute;left:9px;right:9px;bottom:5px;height:4px;border-radius:2px;background:rgba(0,0,0,.5);overflow:hidden}#gear .g .dr i{display:block;height:100%}#gear .g.flash{animation:gflash .5s}@keyframes gflash{0%{transform:scale(1.25);border-color:#ffd27a}100%{transform:scale(1)}}body.touch #gear{bottom:auto;top:96px;right:auto;left:max(22px,env(safe-area-inset-left));transform:scale(.72);transform-origin:0 0}body.touch #gear kbd{display:none}
 #buffs{position:absolute;left:max(22px,env(safe-area-inset-left));top:50px;display:flex;gap:6px}
 .buff{font:800 12px 'Alegreya Sans';letter-spacing:.06em;text-transform:uppercase;color:var(--c);border:1px solid var(--c);background:rgba(0,0,0,.5);border-radius:10px;padding:1px 8px}
 body.flurry #hurt{opacity:1;box-shadow:inset 0 0 200px rgba(110,190,255,.75);transition:opacity .1s}
@@ -349,6 +351,7 @@ body.flurry #hurt{opacity:1;box-shadow:inset 0 0 200px rgba(110,190,255,.75);tra
     <span id="shardsHud"><i></i><i></i><i></i><i></i></span>
   </div>
   <div id="buffs"></div>
+  <div id="gear"></div>
   <div id="toasts"></div>
   <div id="miniWrap"><canvas id="mini" width="200" height="200"></canvas><svg id="miniRing" viewBox="0 0 182 182"></svg><div id="miniN">N</div></div>
   <div id="clock" class="txt-o"></div>
@@ -377,6 +380,7 @@ body.flurry #hurt{opacity:1;box-shadow:inset 0 0 200px rgba(110,190,255,.75);tra
   <button class="tb" id="tLock" style="right:110px;bottom:184px">Lock</button>
   <button class="tb" id="tUse" style="left:180px;bottom:120px;display:none">Use</button>
   <button id="tPause">II</button>
+  <button id="tBag" title="Inventory"><svg viewBox="0 0 24 24"><path d="M6 8h12l-1 12H7zM9 8V6a3 3 0 016 0v2" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg></button>
 </div>
 <div id="story"><p></p></div>
 <button id="skip" class="hidden">Skip</button>

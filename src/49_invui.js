@@ -72,14 +72,14 @@ function renderInv() {
   $('#invStats').innerHTML = `<span><svg viewBox="0 0 44 44"><path d="M30 6l4 4-16 16-4-1-1-4zM9 31l6 6" stroke="#efe6cf" stroke-width="2.4" fill="none"/></svg>${atk}</span><span><svg viewBox="0 0 44 44"><path d="M22 4l14 5v10c0 9-6 15-14 19C14 34 8 28 8 19V9z" stroke="#efe6cf" stroke-width="2.4" fill="none"/></svg>${def}</span><span class="gm">${ICON.gem}${G.gems}</span>`;
   $('#invTitle').textContent = INV_TABS.find(t => t[0] === IV.tab)[1] + (IV.tab in MAX ? ` · ${INV()[IV.tab].length}/${MAX[IV.tab]}` : '');
 }
-function invUse() { const list = invEntries(IV.tab), e = list[IV.sel]; if (!e) return; if (['weapons', 'bows', 'shields'].includes(IV.tab)) invAction(e.eq ? 'unequip' : 'equip'); else if (IV.tab === 'mats' || IV.tab === 'food') invAction('eat'); else if (e.key === 'potion') invAction('potion'); }
+function invUse() { const list = invEntries(IV.tab), e = list[IV.sel]; if (!e) return; if (['weapons', 'bows', 'shields'].includes(IV.tab)) { if (e.eq) SFX.talk(); else invAction('equip'); } else if (IV.tab === 'mats' || IV.tab === 'food') invAction('eat'); else if (e.key === 'potion') invAction('potion'); }
 function invAction(a) {
   const list = invEntries(IV.tab), e = list[IV.sel]; if (!e) return; const I = INV();
   if (a === 'equip') { I.eq[IV.tab] = e.idx; refreshEquipVisuals(); SFX.block(); }
   else if (a === 'unequip') { I.eq[IV.tab] = -1; refreshEquipVisuals(); SFX.ui(); }
   else if (a === 'drop') {
     const fx = P.pos.x + Math.sin(P.yaw) * 1.4, fz = P.pos.z + Math.cos(P.yaw) * 1.4;
-    if (['weapons', 'bows', 'shields'].includes(IV.tab)) { const was = I.eq[IV.tab]; I[IV.tab].splice(e.idx, 1); if (was === e.idx) I.eq[IV.tab] = -1; else if (was > e.idx) I.eq[IV.tab]--; const D = dropItem(e.id, fx, fz); D.keepDur = e.it.dur; refreshEquipVisuals(); }
+    if (['weapons', 'bows', 'shields'].includes(IV.tab)) { const was = I.eq[IV.tab]; I[IV.tab].splice(e.idx, 1); if (was === e.idx) I.eq[IV.tab] = -1; else if (was > e.idx) I.eq[IV.tab]--; dropItem(e.id, fx, fz, undefined, e.it.dur); refreshEquipVisuals(); }
     else if (IV.tab === 'mats') { I.mats[e.id]--; if (!I.mats[e.id]) delete I.mats[e.id]; dropItem(e.id, fx, fz); }
     else if (IV.tab === 'food') I.food.splice(I.food.indexOf(e.food), 1);
     SFX.thunk(); IV.sel = Math.max(0, Math.min(IV.sel, invEntries(IV.tab).length - 1));

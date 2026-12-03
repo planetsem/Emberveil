@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '0.7', d: '2026-12-03', n: ['Equipped gear now shows bottom-right with durability; switch weapon, shield and bow on the fly with Z, X and C (tap the icons on touch)', 'Attacks lock onto the nearest foe in front of you and step in, and button presses during a swing are remembered so combos always chain', 'Picking up gear with a full pouch swaps it for what you hold; dropped gear keeps its wear; selecting equipped gear no longer unequips it; new bag button on touch'] },
   { v: '0.6', d: '2026-12-03', n: ['Meadowrest comes alive: farmers, a woodcutter, a dancer by the hearth, a porter and a night watch, plus a training mannequin you can spar with', 'Ancient twisted trees, dead woods in the gloomy south, mushrooms, clover, wild flowers, petals and stones along the roads', 'More animations: knockback on heavy hits, a shield flourish on perfect guards, eating, Hollows resting at camp and rising from the ground, archers reloading'] },
   { v: '0.5', d: '2026-12-03', n: ['A more realistic look: new human hero, villagers and Hollow enemies with real animations, natural lighting and no more cartoon outlines', 'Forests rebuilt with detailed trees, ferns, flowers and rocks', 'Your hero now grips swords and shields properly, raises the shield to block and rides it when shield surfing'] },
   { v: '0.4', d: '2026-12-03', n: ['New inventory: weapons, bows, shields, materials, food and key items, with a 3D view of your hero', 'Weapons, bows and shields wear out and break; skeletons drop their gear', 'Gather apples, herbs and mushrooms and cook meals with buffs; perfect dodge for a flurry rush; shield surfing'] },
@@ -134,7 +135,7 @@ const VILLAGERS = [];
 function villagerSpot(x, z) { for (let r = 0; r < 12; r += .8) for (let a = 0; a < TAU; a += .7) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (Math.abs(getFloor(px, pz, groundH(px, pz) + 3) - groundH(px, pz)) < .15 && !BOXES.some(b => px > b.x0 - .8 && px < b.x1 + .8 && pz > b.z0 - .8 && pz < b.z1 + .8)) return { x: px, z: pz }; } return { x, z }; }
 function addVillagers() {
   if (!ASSET.human || VILLAGERS.length) return;
-  const V = VILLAGE, L = [['farmer', 16, -12, 'Harvest', 0], ['gardener', 19, -8, 'Water', 1.2], ['farmer', 13, -6, 'Plant', 2.4], ['woodcutter', -18, 4, 'Chop', -1.6], ['teller', -6, 13, 'SitTalk', 2.8], ['dancer', -2.5, 14, 'Dance', 3.6],
+  const V = VILLAGE, L = [['farmer', 41, -37, 'Harvest', 0], ['gardener', 47, -33, 'Water', 1.2], ['farmer', 44, -30, 'Plant', 2.4], ['woodcutter', -18, 4, 'Chop', -1.6], ['teller', -6, 13, 'SitTalk', 2.8], ['dancer', -2.5, 14, 'Dance', 3.6],
     ['watch', 4, -20, 'Torch', 3.1], ['porter', 8, 6, 'Carry', 0, { to: [-8, 6] }], ['woodcutter', 10, 16, 'Fix', -.6], ['teller', 20, 2, 'Lean', 1.4]];
   for (const [spec, dx, dz, clip, yaw, o] of L) {
     const m = buildHuman(HUMAN[spec]); if (!m) continue; const sp = villagerSpot(V.x + dx, V.z + dz);
@@ -654,6 +655,7 @@ function updateHUD(dt) {
     for (let i = 0; i < n; i++) { const f = clamp(P.hp - i * 4, 0, 4) / 4; h += `<div class="hrt${P.hp <= 4 && f > 0 ? ' pulse' : ''}${i === hitIdx ? ' hit' : ''}">${heartSVG('#3a1c1a')}<div class="f" style="width:${f * 100}%">${heartSVG(i >= P.maxHp / 4 ? '#ffd23a' : '#e8424a', true)}</div></div>`; }
     $('#hearts').innerHTML = h; lastHP = P.hp;
   }
+  updateGearHUD();
   $('#gems').textContent = G.gems; $('#arrows').textContent = G.arrows + '/' + G.maxArrows; $('#pots').textContent = G.potions;
   $$('#shardsHud i').forEach((el, i) => el.classList.toggle('on', i < G.shards));
   // stamina wheel
@@ -776,7 +778,7 @@ function renderMenu() {
   } else if (menuTab === 'settings') renderSettings(B);
   else if (menuTab === 'controls') {
     const rows = isTouch ? [['Move', 'Left stick'], ['Camera', 'Drag the right side'], ['Attack', 'Sword button (hold to charge)'], ['Jump / glide', 'Jump, again in mid-air'], ['Roll', 'Roll'], ['Shield', 'Hold shield'], ['Bow', 'Bow to aim, tap again to fire'], ['Lock on', 'Lock'], ['Interact', 'Use button']] :
-      [['Move', 'W A S D'], ['Camera', 'Mouse (click the game first)'], ['Sprint', 'Shift'], ['Jump / glide', 'Space, again in mid-air'], ['Attack', 'Left click or J'], ['Spin attack', 'Hold attack, release'], ['Shield / parry', 'Right click or K'], ['Roll', 'F or L'], ['Aim bow', 'Hold R, release to fire'], ['Lock on', 'Q'], ['Inventory', 'Tab or I'], ['Perfect dodge', 'Roll just before a hit, then attack'], ['Shield surf', 'Hold shield + jump while running'], ['Cook', 'E at a campfire or the hearthstone'], ['Interact / talk', 'E'], ['Red Tonic', '1'], ['Map', 'M'], ['Menu', 'Esc or P'], ['Zoom', 'Mouse wheel'], ['Camera (keys)', 'Arrow keys']];
+      [['Move', 'W A S D'], ['Camera', 'Mouse (click the game first)'], ['Sprint', 'Shift'], ['Jump / glide', 'Space, again in mid-air'], ['Attack', 'Left click or J'], ['Switch weapon / shield / bow', 'Z / X / C'], ['Inventory', 'Tab or I'], ['Spin attack', 'Hold attack, release'], ['Shield / parry', 'Right click or K'], ['Roll', 'F or L'], ['Aim bow', 'Hold R, release to fire'], ['Lock on', 'Q'], ['Inventory', 'Tab or I'], ['Perfect dodge', 'Roll just before a hit, then attack'], ['Shield surf', 'Hold shield + jump while running'], ['Cook', 'E at a campfire or the hearthstone'], ['Interact / talk', 'E'], ['Red Tonic', '1'], ['Map', 'M'], ['Menu', 'Esc or P'], ['Zoom', 'Mouse wheel'], ['Camera (keys)', 'Arrow keys']];
     B.innerHTML = `<div class="ctl">${rows.map(([a, b]) => `<div><span>${a}</span><span class="kb">${b}</span></div>`).join('')}</div><p style="margin-top:16px;opacity:.75;line-height:1.5">Tip: climbing steep slopes, gliding and sprinting all use stamina. When the wheel turns red you are exhausted and must rest until it refills.</p>`;
   } else if (menuTab === 'system') {
     B.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;max-width:320px;margin:20px auto"><button class="mbtn main" id="sysResume">Resume</button><button class="mbtn" id="sysSave">Save game</button><button class="mbtn" id="sysTitle">Save and return to title</button><button class="mbtn" id="sysUnlock" style="border-color:#e9c46a;color:#e9c46a">Unlock everything (test)</button></div><div class="sh" style="text-align:center">Updates</div>${PATCH_NOTES.map(p => `<div class="qcard" style="max-width:560px;margin:10px auto"><h3>Version ${p.v} <small style="font:500 14px Alegreya Sans;color:#efe6cf;opacity:.6">${p.d}</small></h3><ul>${p.n.map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('')}`;
@@ -852,6 +854,9 @@ onAction('key', (code, down, e) => {
   else if (code === 'KeyE') interact();
   else if (code === 'KeyQ') toggleLock();
   else if (code === 'Digit1' || code === 'KeyH') drinkPotion();
+  else if (code === 'KeyZ') cycleGear('weapons');
+  else if (code === 'KeyX') cycleGear('shields');
+  else if (code === 'KeyC') cycleGear('bows');
 });
 onAction('mouse', (btn, down, e) => {
   if (!G.started) return;
@@ -887,7 +892,7 @@ onAction('lockchange', locked => {
   btn('#tJump', doJump); btn('#tRoll', doRoll);
   btn('#tShield', () => { inp.shield = true; inp.shieldT = G.time0; }, () => inp.shield = false);
   btn('#tBow', () => { if (P.aim) aimEnd(true); else aimStart(); });
-  btn('#tLock', toggleLock); btn('#tUse', interact); btn('#tPause', () => openMenu());
+  btn('#tLock', toggleLock); btn('#tUse', interact); btn('#tPause', () => openMenu()); btn('#tBag', () => openInventory());
 })();
 
 /* ---------- title, intro ---------- */
@@ -974,7 +979,11 @@ function loop(now) {
 /* ---------- boot ---------- */
 async function boot() {
   await loadAssets(k => { $('#lbar').style.width = Math.round(k * 100) + '%'; });
-  heroUseModel(); ENEMIES.forEach(skinEnemy); upgradeNPCs(); addVillagers(); upgradeVeg(); spawnGatherables();
+  const safe = (n, f) => { try { f(); } catch (e) { console.error(n, e); (ASSET.errs = ASSET.errs || []).push(n + ': ' + e.message); } };
+  safe('hero', heroUseModel); safe('enemies', () => ENEMIES.forEach(skinEnemy)); safe('npcs', upgradeNPCs); safe('villagers', addVillagers); safe('nature', upgradeVeg); safe('gather', spawnGatherables);
+  { const n = Object.keys(MODEL_FILES).length, ok = n - ASSET.failed.length, f = $('#title .foot');
+    if (f) f.innerHTML = `Version ${PATCH_NOTES[0].v} · ${ok}/${n} models loaded · ${ASSET.human ? 'realistic characters' : '<b style="color:#ff9a7a">realistic characters failed to load</b>'} · ${VEG_DET_ON ? 'detailed nature' : '<b style="color:#ff9a7a">detailed nature failed</b>'}`
+      + (ASSET.failed.length ? `<br><span style="color:#ff9a7a">Missing: ${ASSET.failed.join(', ')}</span>` : '') + (ASSET.errs ? `<br><span style="color:#ff9a7a">${ASSET.errs.join(' · ')}</span>` : ''); }
   $('#invClose').onclick = closeInventory; $('#cookClose').onclick = closeCooking; $('#cookGo').onclick = doCook;
   addInter({ x: VILLAGE.x - 4, z: VILLAGE.z + 9.5, y: VY + 1, r: 1.8, label: () => 'Cook', act: openCooking });
   CAMPS.forEach(c => addInter({ x: c.x, z: c.z, y: c.y + 1, r: 2.6, label: () => c.cleared || c.enemies.every(e => !e.alive) ? 'Cook' : null, act: openCooking }));

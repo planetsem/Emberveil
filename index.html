@@ -172,6 +172,7 @@ body.touch.playing:not(.cine) #touch{display:block}
 .tb svg{width:26px;height:26px}
 .tb.on{background:var(--paper);color:var(--ink)}
 .tb.big{width:82px;height:82px}
+#tBag{position:absolute;left:calc(50% + 34px);top:max(10px,env(safe-area-inset-top));width:44px;height:44px;border-radius:50%;background:rgba(20,17,13,.6);border:2px solid rgba(239,230,207,.7);pointer-events:auto;color:#efe6cf;display:grid;place-items:center}#tBag svg{width:24px;height:24px}
 #tPause{position:absolute;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);width:44px;height:44px;border-radius:50%;background:rgba(20,17,13,.6);border:2px solid rgba(239,230,207,.7);pointer-events:auto;font-weight:800}
 body.touch #prompt{bottom:auto;top:58%}
 body.touch #prompt kbd{display:none}
@@ -331,6 +332,7 @@ body.touch #prompt kbd{display:none}
 #cookRes .dish{display:flex;gap:14px;align-items:center;justify-content:center;margin-top:12px;animation:dlgin .4s}
 #cookRes .dish svg{width:72px;height:72px}#cookRes h3{font:700 22px 'Alegreya SC';color:#fff3d6;text-align:left}#cookRes p{text-align:left;opacity:.85}
 /* buffs, flurry, icon toasts */
+#gear{position:absolute;right:max(22px,env(safe-area-inset-right));bottom:22px;display:flex;gap:10px;pointer-events:none}#gear .g{pointer-events:auto;cursor:pointer;width:58px;height:58px;border-radius:50%;background:rgba(20,17,13,.62);border:2px solid rgba(239,230,207,.35);display:grid;place-items:center;position:relative;box-shadow:0 2px 10px rgba(0,0,0,.35)}#gear .g svg{width:36px;height:36px}#gear .g.none{opacity:.35}#gear .g kbd{position:absolute;top:-7px;left:-4px;font:700 10px 'Alegreya Sans';background:#efe6cf;color:#14110d;border-radius:5px;padding:1px 5px}#gear .g .dr{position:absolute;left:9px;right:9px;bottom:5px;height:4px;border-radius:2px;background:rgba(0,0,0,.5);overflow:hidden}#gear .g .dr i{display:block;height:100%}#gear .g.flash{animation:gflash .5s}@keyframes gflash{0%{transform:scale(1.25);border-color:#ffd27a}100%{transform:scale(1)}}body.touch #gear{bottom:auto;top:96px;right:auto;left:max(22px,env(safe-area-inset-left));transform:scale(.72);transform-origin:0 0}body.touch #gear kbd{display:none}
 #buffs{position:absolute;left:max(22px,env(safe-area-inset-left));top:50px;display:flex;gap:6px}
 .buff{font:800 12px 'Alegreya Sans';letter-spacing:.06em;text-transform:uppercase;color:var(--c);border:1px solid var(--c);background:rgba(0,0,0,.5);border-radius:10px;padding:1px 8px}
 body.flurry #hurt{opacity:1;box-shadow:inset 0 0 200px rgba(110,190,255,.75);transition:opacity .1s}
@@ -349,6 +351,7 @@ body.flurry #hurt{opacity:1;box-shadow:inset 0 0 200px rgba(110,190,255,.75);tra
     <span id="shardsHud"><i></i><i></i><i></i><i></i></span>
   </div>
   <div id="buffs"></div>
+  <div id="gear"></div>
   <div id="toasts"></div>
   <div id="miniWrap"><canvas id="mini" width="200" height="200"></canvas><svg id="miniRing" viewBox="0 0 182 182"></svg><div id="miniN">N</div></div>
   <div id="clock" class="txt-o"></div>
@@ -377,6 +380,7 @@ body.flurry #hurt{opacity:1;box-shadow:inset 0 0 200px rgba(110,190,255,.75);tra
   <button class="tb" id="tLock" style="right:110px;bottom:184px">Lock</button>
   <button class="tb" id="tUse" style="left:180px;bottom:120px;display:none">Use</button>
   <button id="tPause">II</button>
+  <button id="tBag" title="Inventory"><svg viewBox="0 0 24 24"><path d="M6 8h12l-1 12H7zM9 8V6a3 3 0 016 0v2" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg></button>
 </div>
 <div id="story"><p></p></div>
 <button id="skip" class="hidden">Skip</button>
@@ -1300,10 +1304,12 @@ const MODEL_FILES = {
 };
 function loadAssets(onProgress) {
   const loader = new THREE.GLTFLoader(); const keys = Object.keys(MODEL_FILES); let done = 0;
-  return Promise.all(keys.map(k => new Promise(res => {
+  ASSET.failed = [];
+  const one = (k, tries) => new Promise(res => {
     loader.load('models/' + MODEL_FILES[k] + '.json', g => { ASSET.gltf[k] = g; done++; onProgress && onProgress(done / keys.length); res(); },
-      undefined, err => { console.warn('model failed', k, err && err.message); done++; onProgress && onProgress(done / keys.length); res(); });
-  }))).then(() => {
+      undefined, err => { console.warn('model failed', k, err && err.message); if (tries > 0) setTimeout(() => one(k, tries - 1).then(res), 800); else { ASSET.failed.push(k); done++; onProgress && onProgress(done / keys.length); res(); } });
+  });
+  return Promise.all(keys.map(k => one(k, 2))).then(() => {
     if (ASSET.gltf.anims) ASSET.gltf.anims.animations.forEach(c => ASSET.clips[c.name] = c);
     if (ASSET.gltf.anims_skel) ASSET.gltf.anims_skel.animations.forEach(c => ASSET.skelClips[c.name] = c);
     ASSET.hclips = {}; ['h_anims1', 'h_anims2', 'h_anims3', 'h_anims4'].forEach(k => ASSET.gltf[k] && ASSET.gltf[k].animations.forEach(c => ASSET.hclips[c.name] = c));
@@ -1736,6 +1742,18 @@ const ATKH = [
 const ATKF = ATK.map(a => Object.assign({}, a, { dur: a.dur * .75, act: [a.act[0] * .75, a.act[1] * .75] }));
 function atkTable() { const d = typeof eqDef === 'function' && G.inv ? eqDef('weapons') : null; return d && d.heavy ? ATKH : d && d.fast ? ATKF : ATK; }
 function canAct() { return G.started && !G.paused && !G.dialog && !P.dead && !G.cine && P.state !== 'ladder'; }
+/* soft targeting: turn toward and step into the nearest foe in front, like a real action game */
+function softTarget(yaw) {
+  let best = null, bs = 1e9;
+  for (const e of ENEMIES) { if (!e.alive) continue; const dx = e.x - P.pos.x, dz = e.z - P.pos.z, d = Math.hypot(dx, dz); if (d > 5.2 || Math.abs((e.y || 0) - P.pos.y) > 2.5) continue;
+    const da = Math.abs(angDiff(yaw, Math.atan2(dx, dz))); if (da > 1.15) continue; const sc = d + da * 2.2; if (sc < bs) { bs = sc; best = e; } }
+  return best;
+}
+function aimAttack() {
+  if (P.lock && P.lock.alive) { P.yaw = Math.atan2(P.lock.x - P.pos.x, P.lock.z - P.pos.z); P.atkTgt = P.lock; return; }
+  const mv = moveInput(); const want = mv.lengthSq() > .01 ? Math.atan2(mv.x, mv.z) : P.yaw;
+  const t = softTarget(want); P.atkTgt = t; P.yaw = t ? Math.atan2(t.x - P.pos.x, t.z - P.pos.z) : want;
+}
 function startAttack() {
   if (!canAct() || P.swim || P.climb || P.roll > 0) return;
   if (P.gliding) { P.gliding = false; }
@@ -1744,10 +1762,9 @@ function startAttack() {
   if (P.surf) return;
   if (!P.drawn) equip(true);
   P.drawT = 6;
-  if (P.atk > 0) { if (P.atkT > atkTable()[P.atk - 1].dur * .45 && P.atk < 3) P.atkQ = true; return; }
+  if (P.atk > 0) { if (P.atk < 3) P.atkQ = true; return; }
   P.atk = 1; P.atkT = 0; P.atkId++; SFX.swing();
-  if (P.lock && P.lock.alive) P.yaw = Math.atan2(P.lock.x - P.pos.x, P.lock.z - P.pos.z);
-  else { const mv = moveInput(); if (mv.lengthSq() > .01) P.yaw = Math.atan2(mv.x, mv.z); }
+  aimAttack();
 }
 function doRoll() {
   if (!canAct() || !P.onGround || P.roll > 0 || P.swim || P.climb || P.exhausted || P.sta < 10) return;
@@ -1852,10 +1869,11 @@ function updateHero(dt) {
     P.vel.x = target.x; P.vel.z = target.z;
   } else if (P.atk > 0) {
     const a = atkTable()[P.atk - 1]; P.atkT += dt;
-    const fwd = P.atkT < a.act[1] ? 3.2 : 0;
+    let fwd = P.atkT < a.act[1] ? 3.2 : 0;
+    if (fwd && P.atkTgt && P.atkTgt.alive) { const d = Math.hypot(P.atkTgt.x - P.pos.x, P.atkTgt.z - P.pos.z); fwd = clamp((d - 1.45) / Math.max(.08, a.act[1] - P.atkT), 0, 10); P.yaw = Math.atan2(P.atkTgt.x - P.pos.x, P.atkTgt.z - P.pos.z); }
     P.vel.x = lerp(P.vel.x, Math.sin(P.yaw) * fwd, 1 - Math.exp(-14 * dt)); P.vel.z = lerp(P.vel.z, Math.cos(P.yaw) * fwd, 1 - Math.exp(-14 * dt));
     if (P.atkT >= a.act[0] && P.atkT <= a.act[1]) swordHits(a);
-    if (P.atkT >= a.dur) { if (P.atkQ && P.atk < 3) { P.atk++; P.atkT = 0; P.atkQ = false; P.atkId++; SFX.swing(); const mv2 = moveInput(); if (P.lock && P.lock.alive) P.yaw = Math.atan2(P.lock.x - P.pos.x, P.lock.z - P.pos.z); else if (mv2.lengthSq() > .01) P.yaw = Math.atan2(mv2.x, mv2.z); } else { P.atk = 0; P.atkQ = false; } }
+    if (P.atkT >= a.dur) { if (P.atkQ && P.atk < 3) { P.atk++; P.atkT = 0; P.atkQ = false; P.atkId++; SFX.swing(); aimAttack(); } else { P.atk = 0; P.atkQ = false; } }
   } else if (P.spin > 0) {
     P.spin -= dt; P.vel.x *= .9; P.vel.z *= .9;
     if (P.spin > .1) swordHits({ dmg: 2, arc: TAU, range: heavyWeapon && G.inv && heavyWeapon() ? 4 : 3.3, spin: true });
@@ -2900,11 +2918,16 @@ function eqDef(cat) { const e = equipped(cat); return e ? ITEMS[e.id] : null; }
 function weaponPower() { const d = eqDef('weapons'); return (d ? d.p : .5) * (G.buff && G.buff.type === 'mighty' ? 1.5 : 1); }
 function heavyWeapon() { const d = eqDef('weapons'); return !!(d && d.heavy); }
 function canBlock() { return !!equipped('shields') && !heavyWeapon(); }
-function addItem(id, n = 1, quiet) {
+function addItem(id, n = 1, quiet, dur) {
   const d = ITEMS[id], I = INV();
   if (['weapons', 'shields', 'bows'].includes(d.cat)) {
-    if (I[d.cat].length >= MAX[d.cat]) { if (!quiet) toast(`No room for the ${d.name}`); return false; }
-    I[d.cat].push({ id, dur: d.dur }); if (I.eq[d.cat] < 0) { I.eq[d.cat] = I[d.cat].length - 1; refreshEquipVisuals(); }
+    if (I[d.cat].length >= MAX[d.cat]) {
+      // full: swap with what you are holding, the way you would in the wilds
+      const ei = I.eq[d.cat]; if (ei < 0 || quiet) { if (!quiet) toast(`No room for the ${d.name}`); return false; }
+      const old = I[d.cat][ei]; I[d.cat][ei] = { id, dur: dur ?? d.dur }; dropItem(old.id, P.pos.x - Math.sin(P.yaw) * 1.2, P.pos.z - Math.cos(P.yaw) * 1.2, undefined, old.dur);
+      refreshEquipVisuals(); toastIcon(id, `Swapped for ${d.name}`); return true;
+    }
+    I[d.cat].push({ id, dur: dur ?? d.dur }); if (I.eq[d.cat] < 0) { I.eq[d.cat] = I[d.cat].length - 1; refreshEquipVisuals(); }
   } else I.mats[id] = (I.mats[id] || 0) + n;
   if (!quiet) toastIcon(id, `${d.name}${n > 1 ? ' ×' + n : ''}`);
   return true;
@@ -2958,7 +2981,7 @@ function refreshEquipVisuals() {
 
 /* ---------- world: drops & gathering ---------- */
 const DROPS = [];
-function dropItem(id, x, z, y) {
+function dropItem(id, x, z, y, dur) {
   const d = ITEMS[id]; let mesh;
   if (d.model && ASSET.ready) { mesh = itemModel(d.model); }
   else if (d.cat === 'bows') mesh = proceduralBow(d.tint || 0x8a5a35);
@@ -2966,8 +2989,8 @@ function dropItem(id, x, z, y) {
   const g = new THREE.Group(); g.add(mesh); mesh.rotation.set(Math.PI / 2, 0, rand(0, TAU));
   const gy = (y ?? groundH(x, z)) + .15; g.position.set(x, gy, z); scene.add(g);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 1.4, 6).translate(0, .7, 0), new THREE.MeshBasicMaterial({ color: d.cat === 'weapons' ? 0xfff0c0 : 0xbfe8ff, transparent: true, opacity: .55, toneMapped: false })); g.add(beam);
-  const D = { id, g, x, z, y: gy, t: 0 };
-  D.inter = addInter({ x, z, y: gy + 1, r: 2, label: () => `Pick up ${d.name}`, act: () => { if (addItem(id)) { removeDrop(D); heroOneShot('PickUp', .8); SFX.gem(); } } });
+  const D = { id, g, x, z, y: gy, t: 0, dur };
+  D.inter = addInter({ x, z, y: gy + 1, r: 2, label: () => `Pick up ${d.name}`, act: () => { if (addItem(id, 1, false, D.dur)) { removeDrop(D); heroOneShot('PickUp', .8); SFX.gem(); } } });
   DROPS.push(D); while (DROPS.length > 30) removeDrop(DROPS[0]);
   return D;
 }
@@ -3116,6 +3139,25 @@ function updateSurf(dt) {
   if (HV.on) { HV.anim.play(HV.human ? 'Surf' : 'Block', { fade: .15 }); HV.tilt.rotation.x = lerp(HV.tilt.rotation.x, 0, .2); HV.anim.update(dt); J.root.position.y = .12; }
   if (!P.surf) J.root.position.y = 0;
 }
+
+/* ---------- equipped gear HUD + quick switching (Z weapon, X shield, C bow) ---------- */
+let gearKey = '';
+function updateGearHUD() {
+  const el = $('#gear'); if (!el || !G.inv) return;
+  const parts = [['weapons', 'Z'], ['shields', 'X'], ['bows', 'C']].map(([c, k]) => { const it = equipped(c); return [c, k, it ? it.id : '', it ? it.dur / ITEMS[it.id].dur : 0, G.inv[c].length]; });
+  const key = JSON.stringify(parts); if (key === gearKey) return; gearKey = key;
+  if (!el.onclick) el.onclick = e => { const g = e.target.closest('.g'); if (g) cycleGear(g.dataset.c); };
+  el.innerHTML = parts.map(([c, k, id, f, n]) => `<div class="g${id ? '' : ' none'}" data-c="${c}">${n > 1 ? `<kbd>${k}</kbd>` : ''}${id ? itemIcon(id) : ''}${id ? `<span class="dr"><i style="width:${Math.max(4, f * 100)}%;background:${f < .25 ? '#e0483e' : f < .5 ? '#f0c23a' : '#9be36b'}"></i></span>` : ''}</div>`).join('');
+}
+function cycleGear(cat) {
+  const I = INV(); if (!I || !I[cat].length || !canAct()) return;
+  if (cat === 'shields' && heavyWeapon()) { toast('Two-handed weapons need both hands'); return; }
+  if (P.atk > 0 || P.aim && cat === 'bows' && false) return;
+  if (I[cat].length === 1 && I.eq[cat] === 0) { toast(`Only one ${cat === 'weapons' ? 'weapon' : cat === 'shields' ? 'shield' : 'bow'}`); return; }
+  I.eq[cat] = (I.eq[cat] + 1) % I[cat].length; refreshEquipVisuals(); SFX.block();
+  const d = eqDef(cat); toastIcon(I[cat][I.eq[cat]].id, d.name);
+  const g = $(`#gear .g[data-c="${cat}"]`); if (g) { g.classList.remove('flash'); void g.offsetWidth; g.classList.add('flash'); }
+}
 /* =========================================================
    INVENTORY SCREEN (category tabs, slot grid, hero preview, details)
    and COOKING screen
@@ -3190,14 +3232,14 @@ function renderInv() {
   $('#invStats').innerHTML = `<span><svg viewBox="0 0 44 44"><path d="M30 6l4 4-16 16-4-1-1-4zM9 31l6 6" stroke="#efe6cf" stroke-width="2.4" fill="none"/></svg>${atk}</span><span><svg viewBox="0 0 44 44"><path d="M22 4l14 5v10c0 9-6 15-14 19C14 34 8 28 8 19V9z" stroke="#efe6cf" stroke-width="2.4" fill="none"/></svg>${def}</span><span class="gm">${ICON.gem}${G.gems}</span>`;
   $('#invTitle').textContent = INV_TABS.find(t => t[0] === IV.tab)[1] + (IV.tab in MAX ? ` · ${INV()[IV.tab].length}/${MAX[IV.tab]}` : '');
 }
-function invUse() { const list = invEntries(IV.tab), e = list[IV.sel]; if (!e) return; if (['weapons', 'bows', 'shields'].includes(IV.tab)) invAction(e.eq ? 'unequip' : 'equip'); else if (IV.tab === 'mats' || IV.tab === 'food') invAction('eat'); else if (e.key === 'potion') invAction('potion'); }
+function invUse() { const list = invEntries(IV.tab), e = list[IV.sel]; if (!e) return; if (['weapons', 'bows', 'shields'].includes(IV.tab)) { if (e.eq) SFX.talk(); else invAction('equip'); } else if (IV.tab === 'mats' || IV.tab === 'food') invAction('eat'); else if (e.key === 'potion') invAction('potion'); }
 function invAction(a) {
   const list = invEntries(IV.tab), e = list[IV.sel]; if (!e) return; const I = INV();
   if (a === 'equip') { I.eq[IV.tab] = e.idx; refreshEquipVisuals(); SFX.block(); }
   else if (a === 'unequip') { I.eq[IV.tab] = -1; refreshEquipVisuals(); SFX.ui(); }
   else if (a === 'drop') {
     const fx = P.pos.x + Math.sin(P.yaw) * 1.4, fz = P.pos.z + Math.cos(P.yaw) * 1.4;
-    if (['weapons', 'bows', 'shields'].includes(IV.tab)) { const was = I.eq[IV.tab]; I[IV.tab].splice(e.idx, 1); if (was === e.idx) I.eq[IV.tab] = -1; else if (was > e.idx) I.eq[IV.tab]--; const D = dropItem(e.id, fx, fz); D.keepDur = e.it.dur; refreshEquipVisuals(); }
+    if (['weapons', 'bows', 'shields'].includes(IV.tab)) { const was = I.eq[IV.tab]; I[IV.tab].splice(e.idx, 1); if (was === e.idx) I.eq[IV.tab] = -1; else if (was > e.idx) I.eq[IV.tab]--; dropItem(e.id, fx, fz, undefined, e.it.dur); refreshEquipVisuals(); }
     else if (IV.tab === 'mats') { I.mats[e.id]--; if (!I.mats[e.id]) delete I.mats[e.id]; dropItem(e.id, fx, fz); }
     else if (IV.tab === 'food') I.food.splice(I.food.indexOf(e.food), 1);
     SFX.thunk(); IV.sel = Math.max(0, Math.min(IV.sel, invEntries(IV.tab).length - 1));
@@ -3283,6 +3325,7 @@ async function doCook() {
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '0.7', d: '2026-12-03', n: ['Equipped gear now shows bottom-right with durability; switch weapon, shield and bow on the fly with Z, X and C (tap the icons on touch)', 'Attacks lock onto the nearest foe in front of you and step in, and button presses during a swing are remembered so combos always chain', 'Picking up gear with a full pouch swaps it for what you hold; dropped gear keeps its wear; selecting equipped gear no longer unequips it; new bag button on touch'] },
   { v: '0.6', d: '2026-12-03', n: ['Meadowrest comes alive: farmers, a woodcutter, a dancer by the hearth, a porter and a night watch, plus a training mannequin you can spar with', 'Ancient twisted trees, dead woods in the gloomy south, mushrooms, clover, wild flowers, petals and stones along the roads', 'More animations: knockback on heavy hits, a shield flourish on perfect guards, eating, Hollows resting at camp and rising from the ground, archers reloading'] },
   { v: '0.5', d: '2026-12-03', n: ['A more realistic look: new human hero, villagers and Hollow enemies with real animations, natural lighting and no more cartoon outlines', 'Forests rebuilt with detailed trees, ferns, flowers and rocks', 'Your hero now grips swords and shields properly, raises the shield to block and rides it when shield surfing'] },
   { v: '0.4', d: '2026-12-03', n: ['New inventory: weapons, bows, shields, materials, food and key items, with a 3D view of your hero', 'Weapons, bows and shields wear out and break; skeletons drop their gear', 'Gather apples, herbs and mushrooms and cook meals with buffs; perfect dodge for a flurry rush; shield surfing'] },
@@ -3414,7 +3457,7 @@ const VILLAGERS = [];
 function villagerSpot(x, z) { for (let r = 0; r < 12; r += .8) for (let a = 0; a < TAU; a += .7) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (Math.abs(getFloor(px, pz, groundH(px, pz) + 3) - groundH(px, pz)) < .15 && !BOXES.some(b => px > b.x0 - .8 && px < b.x1 + .8 && pz > b.z0 - .8 && pz < b.z1 + .8)) return { x: px, z: pz }; } return { x, z }; }
 function addVillagers() {
   if (!ASSET.human || VILLAGERS.length) return;
-  const V = VILLAGE, L = [['farmer', 16, -12, 'Harvest', 0], ['gardener', 19, -8, 'Water', 1.2], ['farmer', 13, -6, 'Plant', 2.4], ['woodcutter', -18, 4, 'Chop', -1.6], ['teller', -6, 13, 'SitTalk', 2.8], ['dancer', -2.5, 14, 'Dance', 3.6],
+  const V = VILLAGE, L = [['farmer', 41, -37, 'Harvest', 0], ['gardener', 47, -33, 'Water', 1.2], ['farmer', 44, -30, 'Plant', 2.4], ['woodcutter', -18, 4, 'Chop', -1.6], ['teller', -6, 13, 'SitTalk', 2.8], ['dancer', -2.5, 14, 'Dance', 3.6],
     ['watch', 4, -20, 'Torch', 3.1], ['porter', 8, 6, 'Carry', 0, { to: [-8, 6] }], ['woodcutter', 10, 16, 'Fix', -.6], ['teller', 20, 2, 'Lean', 1.4]];
   for (const [spec, dx, dz, clip, yaw, o] of L) {
     const m = buildHuman(HUMAN[spec]); if (!m) continue; const sp = villagerSpot(V.x + dx, V.z + dz);
@@ -3934,6 +3977,7 @@ function updateHUD(dt) {
     for (let i = 0; i < n; i++) { const f = clamp(P.hp - i * 4, 0, 4) / 4; h += `<div class="hrt${P.hp <= 4 && f > 0 ? ' pulse' : ''}${i === hitIdx ? ' hit' : ''}">${heartSVG('#3a1c1a')}<div class="f" style="width:${f * 100}%">${heartSVG(i >= P.maxHp / 4 ? '#ffd23a' : '#e8424a', true)}</div></div>`; }
     $('#hearts').innerHTML = h; lastHP = P.hp;
   }
+  updateGearHUD();
   $('#gems').textContent = G.gems; $('#arrows').textContent = G.arrows + '/' + G.maxArrows; $('#pots').textContent = G.potions;
   $$('#shardsHud i').forEach((el, i) => el.classList.toggle('on', i < G.shards));
   // stamina wheel
@@ -4056,7 +4100,7 @@ function renderMenu() {
   } else if (menuTab === 'settings') renderSettings(B);
   else if (menuTab === 'controls') {
     const rows = isTouch ? [['Move', 'Left stick'], ['Camera', 'Drag the right side'], ['Attack', 'Sword button (hold to charge)'], ['Jump / glide', 'Jump, again in mid-air'], ['Roll', 'Roll'], ['Shield', 'Hold shield'], ['Bow', 'Bow to aim, tap again to fire'], ['Lock on', 'Lock'], ['Interact', 'Use button']] :
-      [['Move', 'W A S D'], ['Camera', 'Mouse (click the game first)'], ['Sprint', 'Shift'], ['Jump / glide', 'Space, again in mid-air'], ['Attack', 'Left click or J'], ['Spin attack', 'Hold attack, release'], ['Shield / parry', 'Right click or K'], ['Roll', 'F or L'], ['Aim bow', 'Hold R, release to fire'], ['Lock on', 'Q'], ['Inventory', 'Tab or I'], ['Perfect dodge', 'Roll just before a hit, then attack'], ['Shield surf', 'Hold shield + jump while running'], ['Cook', 'E at a campfire or the hearthstone'], ['Interact / talk', 'E'], ['Red Tonic', '1'], ['Map', 'M'], ['Menu', 'Esc or P'], ['Zoom', 'Mouse wheel'], ['Camera (keys)', 'Arrow keys']];
+      [['Move', 'W A S D'], ['Camera', 'Mouse (click the game first)'], ['Sprint', 'Shift'], ['Jump / glide', 'Space, again in mid-air'], ['Attack', 'Left click or J'], ['Switch weapon / shield / bow', 'Z / X / C'], ['Inventory', 'Tab or I'], ['Spin attack', 'Hold attack, release'], ['Shield / parry', 'Right click or K'], ['Roll', 'F or L'], ['Aim bow', 'Hold R, release to fire'], ['Lock on', 'Q'], ['Inventory', 'Tab or I'], ['Perfect dodge', 'Roll just before a hit, then attack'], ['Shield surf', 'Hold shield + jump while running'], ['Cook', 'E at a campfire or the hearthstone'], ['Interact / talk', 'E'], ['Red Tonic', '1'], ['Map', 'M'], ['Menu', 'Esc or P'], ['Zoom', 'Mouse wheel'], ['Camera (keys)', 'Arrow keys']];
     B.innerHTML = `<div class="ctl">${rows.map(([a, b]) => `<div><span>${a}</span><span class="kb">${b}</span></div>`).join('')}</div><p style="margin-top:16px;opacity:.75;line-height:1.5">Tip: climbing steep slopes, gliding and sprinting all use stamina. When the wheel turns red you are exhausted and must rest until it refills.</p>`;
   } else if (menuTab === 'system') {
     B.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;max-width:320px;margin:20px auto"><button class="mbtn main" id="sysResume">Resume</button><button class="mbtn" id="sysSave">Save game</button><button class="mbtn" id="sysTitle">Save and return to title</button><button class="mbtn" id="sysUnlock" style="border-color:#e9c46a;color:#e9c46a">Unlock everything (test)</button></div><div class="sh" style="text-align:center">Updates</div>${PATCH_NOTES.map(p => `<div class="qcard" style="max-width:560px;margin:10px auto"><h3>Version ${p.v} <small style="font:500 14px Alegreya Sans;color:#efe6cf;opacity:.6">${p.d}</small></h3><ul>${p.n.map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('')}`;
@@ -4132,6 +4176,9 @@ onAction('key', (code, down, e) => {
   else if (code === 'KeyE') interact();
   else if (code === 'KeyQ') toggleLock();
   else if (code === 'Digit1' || code === 'KeyH') drinkPotion();
+  else if (code === 'KeyZ') cycleGear('weapons');
+  else if (code === 'KeyX') cycleGear('shields');
+  else if (code === 'KeyC') cycleGear('bows');
 });
 onAction('mouse', (btn, down, e) => {
   if (!G.started) return;
@@ -4167,7 +4214,7 @@ onAction('lockchange', locked => {
   btn('#tJump', doJump); btn('#tRoll', doRoll);
   btn('#tShield', () => { inp.shield = true; inp.shieldT = G.time0; }, () => inp.shield = false);
   btn('#tBow', () => { if (P.aim) aimEnd(true); else aimStart(); });
-  btn('#tLock', toggleLock); btn('#tUse', interact); btn('#tPause', () => openMenu());
+  btn('#tLock', toggleLock); btn('#tUse', interact); btn('#tPause', () => openMenu()); btn('#tBag', () => openInventory());
 })();
 
 /* ---------- title, intro ---------- */
@@ -4254,7 +4301,11 @@ function loop(now) {
 /* ---------- boot ---------- */
 async function boot() {
   await loadAssets(k => { $('#lbar').style.width = Math.round(k * 100) + '%'; });
-  heroUseModel(); ENEMIES.forEach(skinEnemy); upgradeNPCs(); addVillagers(); upgradeVeg(); spawnGatherables();
+  const safe = (n, f) => { try { f(); } catch (e) { console.error(n, e); (ASSET.errs = ASSET.errs || []).push(n + ': ' + e.message); } };
+  safe('hero', heroUseModel); safe('enemies', () => ENEMIES.forEach(skinEnemy)); safe('npcs', upgradeNPCs); safe('villagers', addVillagers); safe('nature', upgradeVeg); safe('gather', spawnGatherables);
+  { const n = Object.keys(MODEL_FILES).length, ok = n - ASSET.failed.length, f = $('#title .foot');
+    if (f) f.innerHTML = `Version ${PATCH_NOTES[0].v} · ${ok}/${n} models loaded · ${ASSET.human ? 'realistic characters' : '<b style="color:#ff9a7a">realistic characters failed to load</b>'} · ${VEG_DET_ON ? 'detailed nature' : '<b style="color:#ff9a7a">detailed nature failed</b>'}`
+      + (ASSET.failed.length ? `<br><span style="color:#ff9a7a">Missing: ${ASSET.failed.join(', ')}</span>` : '') + (ASSET.errs ? `<br><span style="color:#ff9a7a">${ASSET.errs.join(' · ')}</span>` : ''); }
   $('#invClose').onclick = closeInventory; $('#cookClose').onclick = closeCooking; $('#cookGo').onclick = doCook;
   addInter({ x: VILLAGE.x - 4, z: VILLAGE.z + 9.5, y: VY + 1, r: 1.8, label: () => 'Cook', act: openCooking });
   CAMPS.forEach(c => addInter({ x: c.x, z: c.z, y: c.y + 1, r: 2.6, label: () => c.cleared || c.enemies.every(e => !e.alive) ? 'Cook' : null, act: openCooking }));

@@ -139,6 +139,18 @@ const ATKH = [
 const ATKF = ATK.map(a => Object.assign({}, a, { dur: a.dur * .75, act: [a.act[0] * .75, a.act[1] * .75] }));
 function atkTable() { const d = typeof eqDef === 'function' && G.inv ? eqDef('weapons') : null; return d && d.heavy ? ATKH : d && d.fast ? ATKF : ATK; }
 function canAct() { return G.started && !G.paused && !G.dialog && !P.dead && !G.cine && P.state !== 'ladder'; }
+/* soft targeting: turn toward and step into the nearest foe in front, like a real action game */
+function softTarget(yaw) {
+  let best = null, bs = 1e9;
+  for (const e of ENEMIES) { if (!e.alive) continue; const dx = e.x - P.pos.x, dz = e.z - P.pos.z, d = Math.hypot(dx, dz); if (d > 5.2 || Math.abs((e.y || 0) - P.pos.y) > 2.5) continue;
+    const da = Math.abs(angDiff(yaw, Math.atan2(dx, dz))); if (da > 1.15) continue; const sc = d + da * 2.2; if (sc < bs) { bs = sc; best = e; } }
+  return best;
+}
+function aimAttack() {
+  if (P.lock && P.lock.alive) { P.yaw = Math.atan2(P.lock.x - P.pos.x, P.lock.z - P.pos.z); P.atkTgt = P.lock; return; }
+  const mv = moveInput(); const want = mv.lengthSq() > .01 ? Math.atan2(mv.x, mv.z) : P.yaw;
+  const t = softTarget(want); P.atkTgt = t; P.yaw = t ? Math.atan2(t.x - P.pos.x, t.z - P.pos.z) : want;
+}
 function startAttack() {
   if (!canAct() || P.swim || P.climb || P.roll > 0) return;
   if (P.gliding) { P.gliding = false; }
@@ -147,10 +159,9 @@ function startAttack() {
   if (P.surf) return;
   if (!P.drawn) equip(true);
   P.drawT = 6;
-  if (P.atk > 0) { if (P.atkT > atkTable()[P.atk - 1].dur * .45 && P.atk < 3) P.atkQ = true; return; }
+  if (P.atk > 0) { if (P.atk < 3) P.atkQ = true; return; }
   P.atk = 1; P.atkT = 0; P.atkId++; SFX.swing();
-  if (P.lock && P.lock.alive) P.yaw = Math.atan2(P.lock.x - P.pos.x, P.lock.z - P.pos.z);
-  else { const mv = moveInput(); if (mv.lengthSq() > .01) P.yaw = Math.atan2(mv.x, mv.z); }
+  aimAttack();
 }
 function doRoll() {
   if (!canAct() || !P.onGround || P.roll > 0 || P.swim || P.climb || P.exhausted || P.sta < 10) return;
@@ -255,10 +266,11 @@ function updateHero(dt) {
     P.vel.x = target.x; P.vel.z = target.z;
   } else if (P.atk > 0) {
     const a = atkTable()[P.atk - 1]; P.atkT += dt;
-    const fwd = P.atkT < a.act[1] ? 3.2 : 0;
+    let fwd = P.atkT < a.act[1] ? 3.2 : 0;
+    if (fwd && P.atkTgt && P.atkTgt.alive) { const d = Math.hypot(P.atkTgt.x - P.pos.x, P.atkTgt.z - P.pos.z); fwd = clamp((d - 1.45) / Math.max(.08, a.act[1] - P.atkT), 0, 10); P.yaw = Math.atan2(P.atkTgt.x - P.pos.x, P.atkTgt.z - P.pos.z); }
     P.vel.x = lerp(P.vel.x, Math.sin(P.yaw) * fwd, 1 - Math.exp(-14 * dt)); P.vel.z = lerp(P.vel.z, Math.cos(P.yaw) * fwd, 1 - Math.exp(-14 * dt));
     if (P.atkT >= a.act[0] && P.atkT <= a.act[1]) swordHits(a);
-    if (P.atkT >= a.dur) { if (P.atkQ && P.atk < 3) { P.atk++; P.atkT = 0; P.atkQ = false; P.atkId++; SFX.swing(); const mv2 = moveInput(); if (P.lock && P.lock.alive) P.yaw = Math.atan2(P.lock.x - P.pos.x, P.lock.z - P.pos.z); else if (mv2.lengthSq() > .01) P.yaw = Math.atan2(mv2.x, mv2.z); } else { P.atk = 0; P.atkQ = false; } }
+    if (P.atkT >= a.dur) { if (P.atkQ && P.atk < 3) { P.atk++; P.atkT = 0; P.atkQ = false; P.atkId++; SFX.swing(); aimAttack(); } else { P.atk = 0; P.atkQ = false; } }
   } else if (P.spin > 0) {
     P.spin -= dt; P.vel.x *= .9; P.vel.z *= .9;
     if (P.spin > .1) swordHits({ dmg: 2, arc: TAU, range: heavyWeapon && G.inv && heavyWeapon() ? 4 : 3.3, spin: true });

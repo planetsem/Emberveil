@@ -90,11 +90,16 @@ function eqDef(cat) { const e = equipped(cat); return e ? ITEMS[e.id] : null; }
 function weaponPower() { const d = eqDef('weapons'); return (d ? d.p : .5) * (G.buff && G.buff.type === 'mighty' ? 1.5 : 1); }
 function heavyWeapon() { const d = eqDef('weapons'); return !!(d && d.heavy); }
 function canBlock() { return !!equipped('shields') && !heavyWeapon(); }
-function addItem(id, n = 1, quiet) {
+function addItem(id, n = 1, quiet, dur) {
   const d = ITEMS[id], I = INV();
   if (['weapons', 'shields', 'bows'].includes(d.cat)) {
-    if (I[d.cat].length >= MAX[d.cat]) { if (!quiet) toast(`No room for the ${d.name}`); return false; }
-    I[d.cat].push({ id, dur: d.dur }); if (I.eq[d.cat] < 0) { I.eq[d.cat] = I[d.cat].length - 1; refreshEquipVisuals(); }
+    if (I[d.cat].length >= MAX[d.cat]) {
+      // full: swap with what you are holding, the way you would in the wilds
+      const ei = I.eq[d.cat]; if (ei < 0 || quiet) { if (!quiet) toast(`No room for the ${d.name}`); return false; }
+      const old = I[d.cat][ei]; I[d.cat][ei] = { id, dur: dur ?? d.dur }; dropItem(old.id, P.pos.x - Math.sin(P.yaw) * 1.2, P.pos.z - Math.cos(P.yaw) * 1.2, undefined, old.dur);
+      refreshEquipVisuals(); toastIcon(id, `Swapped for ${d.name}`); return true;
+    }
+    I[d.cat].push({ id, dur: dur ?? d.dur }); if (I.eq[d.cat] < 0) { I.eq[d.cat] = I[d.cat].length - 1; refreshEquipVisuals(); }
   } else I.mats[id] = (I.mats[id] || 0) + n;
   if (!quiet) toastIcon(id, `${d.name}${n > 1 ? ' ×' + n : ''}`);
   return true;
@@ -148,7 +153,7 @@ function refreshEquipVisuals() {
 
 /* ---------- world: drops & gathering ---------- */
 const DROPS = [];
-function dropItem(id, x, z, y) {
+function dropItem(id, x, z, y, dur) {
   const d = ITEMS[id]; let mesh;
   if (d.model && ASSET.ready) { mesh = itemModel(d.model); }
   else if (d.cat === 'bows') mesh = proceduralBow(d.tint || 0x8a5a35);
@@ -156,8 +161,8 @@ function dropItem(id, x, z, y) {
   const g = new THREE.Group(); g.add(mesh); mesh.rotation.set(Math.PI / 2, 0, rand(0, TAU));
   const gy = (y ?? groundH(x, z)) + .15; g.position.set(x, gy, z); scene.add(g);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 1.4, 6).translate(0, .7, 0), new THREE.MeshBasicMaterial({ color: d.cat === 'weapons' ? 0xfff0c0 : 0xbfe8ff, transparent: true, opacity: .55, toneMapped: false })); g.add(beam);
-  const D = { id, g, x, z, y: gy, t: 0 };
-  D.inter = addInter({ x, z, y: gy + 1, r: 2, label: () => `Pick up ${d.name}`, act: () => { if (addItem(id)) { removeDrop(D); heroOneShot('PickUp', .8); SFX.gem(); } } });
+  const D = { id, g, x, z, y: gy, t: 0, dur };
+  D.inter = addInter({ x, z, y: gy + 1, r: 2, label: () => `Pick up ${d.name}`, act: () => { if (addItem(id, 1, false, D.dur)) { removeDrop(D); heroOneShot('PickUp', .8); SFX.gem(); } } });
   DROPS.push(D); while (DROPS.length > 30) removeDrop(DROPS[0]);
   return D;
 }
@@ -305,4 +310,23 @@ function updateSurf(dt) {
   hero.position.copy(P.pos); hero.rotation.y = P.yaw;
   if (HV.on) { HV.anim.play(HV.human ? 'Surf' : 'Block', { fade: .15 }); HV.tilt.rotation.x = lerp(HV.tilt.rotation.x, 0, .2); HV.anim.update(dt); J.root.position.y = .12; }
   if (!P.surf) J.root.position.y = 0;
+}
+
+/* ---------- equipped gear HUD + quick switching (Z weapon, X shield, C bow) ---------- */
+let gearKey = '';
+function updateGearHUD() {
+  const el = $('#gear'); if (!el || !G.inv) return;
+  const parts = [['weapons', 'Z'], ['shields', 'X'], ['bows', 'C']].map(([c, k]) => { const it = equipped(c); return [c, k, it ? it.id : '', it ? it.dur / ITEMS[it.id].dur : 0, G.inv[c].length]; });
+  const key = JSON.stringify(parts); if (key === gearKey) return; gearKey = key;
+  if (!el.onclick) el.onclick = e => { const g = e.target.closest('.g'); if (g) cycleGear(g.dataset.c); };
+  el.innerHTML = parts.map(([c, k, id, f, n]) => `<div class="g${id ? '' : ' none'}" data-c="${c}">${n > 1 ? `<kbd>${k}</kbd>` : ''}${id ? itemIcon(id) : ''}${id ? `<span class="dr"><i style="width:${Math.max(4, f * 100)}%;background:${f < .25 ? '#e0483e' : f < .5 ? '#f0c23a' : '#9be36b'}"></i></span>` : ''}</div>`).join('');
+}
+function cycleGear(cat) {
+  const I = INV(); if (!I || !I[cat].length || !canAct()) return;
+  if (cat === 'shields' && heavyWeapon()) { toast('Two-handed weapons need both hands'); return; }
+  if (P.atk > 0 || P.aim && cat === 'bows' && false) return;
+  if (I[cat].length === 1 && I.eq[cat] === 0) { toast(`Only one ${cat === 'weapons' ? 'weapon' : cat === 'shields' ? 'shield' : 'bow'}`); return; }
+  I.eq[cat] = (I.eq[cat] + 1) % I[cat].length; refreshEquipVisuals(); SFX.block();
+  const d = eqDef(cat); toastIcon(I[cat][I.eq[cat]].id, d.name);
+  const g = $(`#gear .g[data-c="${cat}"]`); if (g) { g.classList.remove('flash'); void g.offsetWidth; g.classList.add('flash'); }
 }
