@@ -451,7 +451,8 @@ function updateCamera(dt) {
   const tgt = _v.set(P.pos.x, P.pos.y + 1.55 - (P.swim ? .4 : 0), P.pos.z);
   const rx = Math.cos(CAM.yaw), rz = -Math.sin(CAM.yaw);
   tgt.x += rx * .75 * CAM.aimK; tgt.z += rz * .75 * CAM.aimK; tgt.y += .15 * CAM.aimK;
-  CAM.tgt.lerp(tgt, 1 - Math.exp(-(P.state === 'ladder' ? 8 : 16) * dt));
+  const kxz = 1 - Math.exp(-(P.state === 'ladder' ? 8 : 14) * dt), ky = 1 - Math.exp(-(P.state === 'ladder' ? 6 : P.onGround ? 9 : 5) * dt);
+  CAM.tgt.x += (tgt.x - CAM.tgt.x) * kxz; CAM.tgt.z += (tgt.z - CAM.tgt.z) * kxz; CAM.tgt.y += (tgt.y - CAM.tgt.y) * ky;
   const off = new V3(Math.sin(CAM.yaw) * Math.cos(CAM.pitch), Math.sin(CAM.pitch), Math.cos(CAM.yaw) * Math.cos(CAM.pitch));
   let dd = dist;
   for (let i = 1; i <= 10; i++) { const k = i / 10, x = CAM.tgt.x + off.x * dist * k, y = CAM.tgt.y + off.y * dist * k, z = CAM.tgt.z + off.z * dist * k; if (groundH(x, z) + .45 > y) { dd = Math.max(1.2, dist * (k - .1)); break; } }

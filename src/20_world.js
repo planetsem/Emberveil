@@ -129,7 +129,20 @@ const terrainGeo = new THREE.PlaneGeometry(WS, WS, SEG, SEG); terrainGeo.rotateX
   for (let i = 0; i < p.count; i++) { const ix = i % GN, iz = Math.floor(i / GN); p.setY(i, HG[iz * GN + ix]); }
   terrainGeo.computeVertexNormals();
 }
+const GLNOISE = `float hh(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y);}
+float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vn(p);p*=2.03;a*=.5;}return s;}`;
 const terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+terrainMat.onBeforeCompile = sh => {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW;varying vec3 vTN;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTW=(modelMatrix*vec4(transformed,1.)).xyz;vTN=normal;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW;varying vec3 vTN;\n' + GLNOISE)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+    float n1=fb(vTW.xz*.09), n2=vn(vTW.xz*.9+n1*3.), n3=vn(vec2(vTW.x*.35,vTW.z*1.6)+n1);
+    float slope=1.-vTN.y;
+    diffuseColor.rgb*=.86+n1*.2+n2*.08;
+    diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,1.06,.86),smoothstep(.55,.8,n3)*.5*(1.-slope));
+    diffuseColor.rgb*=1.-smoothstep(.25,.6,slope)*(.12+.18*step(.5,fract(vTW.y*.7+n2*.6)));`);
+};
 const terrain = new THREE.Mesh(terrainGeo, terrainMat); terrain.receiveShadow = true; scene.add(terrain);
 function colorTerrain() {
   const p = terrainGeo.attributes.position, nrm = terrainGeo.attributes.normal; const col = new Float32Array(p.count * 3);
@@ -139,28 +152,58 @@ function colorTerrain() {
 
 /* ---------- water ---------- */
 const waterU = { uTime: { value: 0 } };
-const waterMat = new THREE.MeshPhongMaterial({ color: 0x3b8fb4, transparent: true, opacity: .8, shininess: 120, specular: 0xbfe6ff, depthWrite: false });
-waterMat.onBeforeCompile = sh => {
-  sh.uniforms.uTime = waterU.uTime;
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;varying vec3 vWP;')
-    .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-    float w1=sin(vWP.x*.31+uTime*1.1)+sin(vWP.z*.27-uTime*.9)+sin((vWP.x+vWP.z)*.53+uTime*1.7)*.5;
-    normal=normalize(normal+vec3(cos(vWP.x*.31+uTime*1.1)*.06,0.,cos(vWP.z*.27-uTime*.9)*.06));`)
-    .replace('#include <dithering_fragment>', `#include <dithering_fragment>
-    float sh=smoothstep(.55,.95,sin(vWP.x*.9+uTime*.7+sin(vWP.z*.6+uTime))*.5+.5)*.07;gl_FragColor.rgb+=sh;`);
-};
+const depthTex = (() => { const N = GN, d = new Uint8Array(N * N * 4); for (let i = 0; i < N * N; i++) { const v = clamp((-HG[i] + 2) / 16, 0, 1) * 255; d[i * 4] = v; d[i * 4 + 3] = 255; } const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true; return t; })();
+const waterMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, fog: true,
+  uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, dTex: { value: null }, sunDir: { value: new V3(0, 1, 0) }, sunCol: { value: new THREE.Color(1, 1, 1) }, skyC: { value: new THREE.Color() }, dayK: { value: 1 } }]),
+  vertexShader: `varying vec3 vW;
+  #include <fog_pars_vertex>
+  void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vec4 mvPosition=viewMatrix*w;gl_Position=projectionMatrix*mvPosition;
+  #include <fog_vertex>
+  }`,
+  fragmentShader: `uniform float uTime,dayK;uniform sampler2D dTex;uniform vec3 sunDir,sunCol,skyC;varying vec3 vW;
+  #include <fog_pars_fragment>
+  ` + GLNOISE + `
+  void main(){
+    vec2 uv=(vW.xz+${HALF.toFixed(1)})/${WS.toFixed(1)};
+    float depth=texture2D(dTex,uv).r*16.-2.;
+    vec2 q=vW.xz*.12+vec2(uTime*.05,uTime*.03);
+    float w1=fb(q),w2=fb(q*2.3-vec2(uTime*.07,0.));
+    vec3 n=normalize(vec3((w1-.5)*.5+(w2-.5)*.25,1.,(w2-.5)*.5-(w1-.5)*.2));
+    vec3 V=normalize(cameraPosition-vW);
+    float fres=pow(1.-max(dot(V,n),0.),3.);
+    vec3 shallow=vec3(.33,.78,.74),deep=vec3(.08,.33,.52);
+    vec3 col=mix(shallow,deep,smoothstep(.3,7.,depth));
+    col=mix(col,skyC,fres*.55);
+    vec3 H=normalize(sunDir+V);float spec=pow(max(dot(n,H),0.),180.)*2.2;
+    col+=sunCol*spec*dayK;
+    float caust=smoothstep(.62,.78,vn(vW.xz*.5+w1*4.+uTime*.2))*(1.-smoothstep(0.,3.,depth));
+    col+=vec3(.6,.9,.85)*caust*.25*dayK;
+    float shore=1.-smoothstep(0.,1.1,depth);
+    float band=smoothstep(.55,.95,sin(depth*9.-uTime*1.6+w1*6.)*.5+.5)*smoothstep(1.6,.3,depth);
+    float foam=clamp(shore*.85+band*.6,0.,1.)*(.6+.4*w2);
+    col=mix(col,vec3(.97,.98,1.),foam*(.55+.45*dayK));
+    float a=mix(.5,.93,smoothstep(0.,2.5,depth));a=max(a,foam*.9);
+    gl_FragColor=vec4(col*(.35+.65*dayK+.0),a);
+    #include <fog_fragment>
+  }`
+});
+waterMat.uniforms.dTex.value = depthTex; waterU.uTime = waterMat.uniforms.uTime;
 const water = new THREE.Mesh(new THREE.PlaneGeometry(5000, 5000, 1, 1).rotateX(-Math.PI / 2), waterMat); water.position.y = SEA; water.renderOrder = 2; scene.add(water);
 
 /* ---------- sky, sun, stars, clouds ---------- */
-const skyU = { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunDir: { value: new V3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, moonDir: { value: new V3() } };
+const skyU = { uT: { value: 0 }, dk: { value: 1 }, top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunDir: { value: new V3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, moonDir: { value: new V3() } };
 const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
   uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
   vertexShader: 'varying vec3 vD;void main(){vD=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform vec3 top,hor,sunDir,sunCol,moonDir;varying vec3 vD;
+  fragmentShader: `uniform vec3 top,hor,sunDir,sunCol,moonDir;uniform float uT,dk;varying vec3 vD;
+  ` + GLNOISE + `
   void main(){float y=vD.y;vec3 c=mix(hor,top,pow(clamp(y,0.,1.),.55));if(y<0.)c=mix(hor,hor*.7,clamp(-y*4.,0.,1.));
   float s=max(dot(vD,sunDir),0.);c+=sunCol*(pow(s,700.)*3.+pow(s,12.)*.35);
   float m=max(dot(vD,moonDir),0.);c+=vec3(.85,.9,1.)*smoothstep(.9994,.9997,m)*.9+vec3(.3,.4,.6)*pow(m,40.)*.15;
+  if(y>.02){vec2 cp=vD.xz/(y+.12)*1.4+vec2(uT*.006,uT*.002);float cl=fb(cp)*.65+fb(cp*3.1)*.35;cl=smoothstep(.52,.78,cl)*smoothstep(.02,.25,y);
+    float lit=max(dot(normalize(vec3(sunDir.x,.0,sunDir.z)),normalize(vec3(vD.x,0.,vD.z))),0.);
+    vec3 cc=mix(hor*1.05,vec3(1.)*(.35+.65*dk),.6)+sunCol*lit*.25;c=mix(c,cc,cl*.75);}
   gl_FragColor=vec4(c,1.);}`
 }));
 sky.renderOrder = -10; scene.add(sky);
@@ -443,6 +486,25 @@ function cullVeg(cx, cz) { const far = gfx.view + 60; for (const im of VEG_CHUNK
     bush: { geo: bushG, mat: TOON(0xffffff), list: TREES.filter(t => t.k === 'bush') },
     rock: { geo: rockG, mat: TOON(0xffffff), list: TREES.filter(t => t.k === 'rock') },
   };
+  const paint = (mat, sway, lo, hi) => { mat.onBeforeCompile = sh => { sh.uniforms.uTime = grassU.uTime;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;varying float vNy;varying float vLy;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vLy=position.y;
+      #ifdef USE_INSTANCING
+      vec3 ip=instanceMatrix[3].xyz;vNy=normalize(mat3(instanceMatrix)*normal).y;
+      #else
+      vec3 ip=vec3(0.);vNy=normal.y;
+      #endif
+      float sw=${sway.toFixed(3)}*max(position.y-2.,0.);transformed.x+=sin(uTime*1.3+ip.x*.07+ip.z*.05)*sw;transformed.z+=cos(uTime*1.1+ip.z*.08)*sw*.7;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vNy;varying float vLy;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      diffuseColor.rgb*=mix(${lo.toFixed(2)},${hi.toFixed(2)},smoothstep(-.6,.9,vNy));
+      diffuseColor.rgb+=vec3(.06,.05,-.01)*smoothstep(.4,1.,vNy);`);
+  }; };
+  defs.oak.mat = TOON(0xffffff); paint(defs.oak.mat, .05, .62, 1.18);
+  defs.pine.mat = TOON(0xffffff); paint(defs.pine.mat, .04, .66, 1.12);
+  defs.birch.mat = TOON(0xffffff); paint(defs.birch.mat, .06, .65, 1.15);
+  defs.bush.mat = TOON(0xffffff); paint(defs.bush.mat, 0, .68, 1.12);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
   const CH = 200, chunks = {};
   for (const [name, d] of Object.entries(defs)) for (const t of d.list) { const k = name + '|' + Math.floor((t.x + HALF) / CH) + ',' + Math.floor((t.z + HALF) / CH); (chunks[k] = chunks[k] || { name, d, list: [] }).list.push(t); }
@@ -506,7 +568,8 @@ grassMat.onBeforeCompile = sh => {
     transformed.x+=(sin(uTime*1.7+ip.x*.3+ip.z*.21)*.55+sin(uTime*3.1+ip.z*.9)*.15)*hh*.35;
     transformed.z+=cos(uTime*1.3+ip.x*.17)*hh*.2;`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;')
-    .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb*=mix(.55,1.15,clamp(vH*1.4,0.,1.));');
+    .replace(/\( gl_FrontFacing \) \? vLightFront : vLightBack/g, 'vLightFront').replace(/\( gl_FrontFacing \) \? vIndirectFront : vIndirectBack/g, 'vIndirectFront')
+    .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb*=mix(.7,1.12,clamp(vH*1.4,0.,1.));gl_FragColor.rgb+=vec3(.07,.06,0.)*smoothstep(.45,.75,vH);');
 };
 let grass = null, flowers = null, grassC = { x: 1e9, z: 1e9 }, grassIdx = new Map();
 const CUT = new Map(); // key -> time cut

@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '0.3', d: '2026-12-03', n: ['Living water with shallows, foam and sun glints; painted trees that sway in the wind; drifting clouds', 'Light-beam effect when you fast travel or respawn; smoother movement and camera', 'Redesigned HUD, compass map, menus, dialogue and title screen'] },
   { v: '0.2', d: '2026-12-03', n: ['New animated hero, villagers and skeleton enemies with real weapons and shields', 'Hit sparks, dust, falling leaves, fireflies at night and rain showers with sound', 'Tab or I opens the inventory; birdsong by day and crickets at night', 'New orchestral soundtrack: themes for the village, open fields, forest, night, shrines, battles and the final boss'] },
   { v: '0.1', d: '2026-12-03', n: ['First release: open world, sword, shield and bow combat, four shrine trials, watchtowers, the Hollow Warden'] },
 ];
@@ -507,7 +508,7 @@ $('#revive').onclick = async () => {
   ENEMIES.forEach(e => { if (e.alive && e.state !== 'idle') { e.state = 'return'; e.st = 0; } });
   P.dead = false; P.hp = P.maxHp; P.sta = P.maxSta; P.exhausted = false; P.iframe = 2; cur.rootX = 0; POSE.rootX = 0;
   const c = checkpointPos(); teleport(c.x, c.z); saveGame();
-  await fade(false); tryLock();
+  warpFx('in', P.pos.x, P.pos.y, P.pos.z, 0xffd08a); HV.warpK = -1; await fade(false); tryLock();
 };
 
 /* ---------- world animation ---------- */
@@ -556,8 +557,10 @@ function updateSky(dt) {
   const hor = _c2.copy(SKYC.nHor).lerp(SKYC.dayHor, dayK).lerp(SKYC.setHor, dusk * .75);
   if (G.warm) { top.offsetHSL(0, .05, 0); hor.lerp(C(0xffe6c8), .12 * dayK); }
   const wr = typeof WX !== 'undefined' ? WX.rain : 0; if (wr > .01) { const gr = C(0x8d969e); top.lerp(gr.clone().multiplyScalar(dayK * .8 + .2), wr * .7); hor.lerp(gr.clone().multiplyScalar(dayK * .9 + .15), wr * .65); }
-  skyU.top.value.copy(top); skyU.hor.value.copy(hor); skyU.sunDir.value.copy(_sd); skyU.moonDir.value.copy(_md);
+  skyU.top.value.copy(top); skyU.hor.value.copy(hor); skyU.uT.value = G.time0; skyU.dk.value = dayK;
+  waterMat.uniforms.sunDir.value.copy(dayK > .02 ? _sd : _md); waterMat.uniforms.skyC.value.copy(hor).lerp(top, .35); waterMat.uniforms.dayK.value = .3 + dayK * .7; skyU.sunDir.value.copy(_sd); skyU.moonDir.value.copy(_md);
   skyU.sunCol.value.setRGB(1, .75 + dayK * .2, .45 + dayK * .4).multiplyScalar(smooth(-.1, .05, el));
+  waterMat.uniforms.sunCol.value.copy(skyU.sunCol.value).addScalar(dayK > .02 ? 0 : .25);
   scene.fog.color.copy(hor); renderer.setClearColor(hor);
   const ldir = dayK > .02 ? _sd : _md;
   sun.position.set(P.pos.x + ldir.x * 120, P.pos.y + ldir.y * 120, P.pos.z + ldir.z * 120); sun.target.position.copy(P.pos);
@@ -573,7 +576,8 @@ function updateSky(dt) {
 }
 
 /* ---------- HUD ---------- */
-const heartSVG = (fill) => `<svg viewBox="0 0 24 24"><path d="M12 21.6C5 16.6 1.5 13 1.5 8.6 1.5 5.4 4 3 7 3c2 0 3.8 1 5 2.8C13.2 4 15 3 17 3c3 0 5.5 2.4 5.5 5.6 0 4.4-3.5 8-10.5 13z" fill="${fill}" stroke="#14110d" stroke-width="1.6"/></svg>`;
+const heartSVG = (fill, shine) => `<svg viewBox="0 0 24 24"><path d="M12 21.6C5 16.6 1.5 13 1.5 8.6 1.5 5.4 4 3 7 3c2 0 3.8 1 5 2.8C13.2 4 15 3 17 3c3 0 5.5 2.4 5.5 5.6 0 4.4-3.5 8-10.5 13z" fill="${fill}" stroke="#14110d" stroke-width="1.6"/>${shine ? '<path d="M12 21.6C7 18 4 15 3.2 11.5c3 2.5 6 3.6 8.8 3.6s5.8-1.1 8.8-3.6C20 15 17 18 12 21.6z" fill="rgba(90,0,10,.35)"/><ellipse cx="7" cy="7.2" rx="2.2" ry="1.4" transform="rotate(-30 7 7.2)" fill="rgba(255,255,255,.75)"/>' : ''}</svg>`;
+let lastHP = null;
 let hudHP = '';
 const miniCtx = $('#mini').getContext('2d');
 let miniT = 0;
@@ -582,8 +586,9 @@ function updateHUD(dt) {
   const key = P.hp + '/' + P.maxHp;
   if (key !== hudHP) {
     hudHP = key; const n = P.maxHp / 4; let h = '';
-    for (let i = 0; i < n; i++) { const f = clamp(P.hp - i * 4, 0, 4) / 4; h += `<div class="hrt${P.hp <= 4 && f > 0 ? ' pulse' : ''}">${heartSVG('#3a1c1a')}<div class="f" style="width:${f * 100}%">${heartSVG('#e8424a')}</div></div>`; }
-    $('#hearts').innerHTML = h;
+    const hitIdx = lastHP !== null && P.hp < lastHP ? Math.floor((P.hp) / 4) : -1;
+    for (let i = 0; i < n; i++) { const f = clamp(P.hp - i * 4, 0, 4) / 4; h += `<div class="hrt${P.hp <= 4 && f > 0 ? ' pulse' : ''}${i === hitIdx ? ' hit' : ''}">${heartSVG('#3a1c1a')}<div class="f" style="width:${f * 100}%">${heartSVG('#e8424a', true)}</div></div>`; }
+    $('#hearts').innerHTML = h; lastHP = P.hp;
   }
   $('#gems').textContent = G.gems; $('#arrows').textContent = G.arrows + '/' + G.maxArrows; $('#pots').textContent = G.potions;
   $$('#shardsHud i').forEach((el, i) => el.classList.toggle('on', i < G.shards));
@@ -715,8 +720,9 @@ function renderMenu() {
   }
 }
 async function fastTravel(p) {
-  $('#menu').classList.add('hidden'); await fade(true); const c = p.id === 'village' ? { x: VILLAGE.x - 4, z: VILLAGE.z + 15 } : SH[p.id] ? { x: p.x + 4, z: p.z + 4 } : { x: p.x, z: p.z + 6 };
-  teleport(c.x, c.z); G.paused = false; await fade(false); banner(p.n, '', 2); tryLock();
+  $('#menu').classList.add('hidden'); G.paused = false; G.cine = true; document.body.classList.add('cine');
+  warpFx('out', P.pos.x, P.pos.y, P.pos.z); HV.warpK = 1; await wait(650); $('#fade').classList.add('white'); await fade(true); const c = p.id === 'village' ? { x: VILLAGE.x - 4, z: VILLAGE.z + 15 } : SH[p.id] ? { x: p.x + 4, z: p.z + 4 } : { x: p.x, z: p.z + 6 };
+  teleport(c.x, c.z); CAM.yaw = P.yaw + Math.PI; await wait(250); warpFx('in', P.pos.x, P.pos.y, P.pos.z); HV.warpK = -1; await fade(false); $('#fade').classList.remove('white'); await wait(700); G.cine = false; document.body.classList.remove('cine'); banner(p.n, '', 2); tryLock();
 }
 function drawBigMap() {
   const cv = $('#bigmap'); if (!cv) return; const ctx = cv.getContext('2d'), W = cv.width;
@@ -850,6 +856,15 @@ async function startGame(fresh) {
   revealFog(P.pos.x, P.pos.z, 80, true);
 }
 
+/* ---------- decorative UI built once ---------- */
+(function decorate() {
+  let r = '<circle cx="91" cy="91" r="88" fill="none" stroke="rgba(233,196,106,.85)" stroke-width="1.5"/><circle cx="91" cy="91" r="84" fill="none" stroke="rgba(20,16,12,.9)" stroke-width="3"/>';
+  for (let i = 0; i < 72; i++) { const a = i / 72 * TAU, l = i % 18 === 0 ? 0 : i % 6 === 0 ? 5 : 2.5; if (!l) continue; r += `<line x1="${91 + Math.sin(a) * 88}" y1="${91 - Math.cos(a) * 88}" x2="${91 + Math.sin(a) * (88 - l)}" y2="${91 - Math.cos(a) * (88 - l)}" stroke="rgba(239,230,207,.8)" stroke-width="1.2"/>`; }
+  [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([t, d]) => { const a = d / 180 * Math.PI, x = 91 + Math.sin(a) * 88, y = 91 - Math.cos(a) * 88; r += `<rect x="${x - 8}" y="${y - 8}" width="16" height="16" rx="3" fill="${t === 'N' ? '#e9c46a' : '#14110d'}" stroke="rgba(239,230,207,.8)"/><text x="${x}" y="${y + 4.5}" text-anchor="middle" font-family="Alegreya SC,serif" font-weight="800" font-size="12" fill="${t === 'N' ? '#14110d' : '#efe6cf'}">${t}</text>`; });
+  $('#miniRing').innerHTML = r;
+  const em = $('#embers'); for (let i = 0; i < 26; i++) { const e = document.createElement('i'); e.style.left = rand(0, 100) + '%'; e.style.setProperty('--dx', rand(-80, 80) + 'px'); e.style.animationDuration = rand(7, 15) + 's'; e.style.animationDelay = rand(0, 12) + 's'; const s = rand(2, 5); e.style.width = e.style.height = s + 'px'; em.appendChild(e); }
+})();
+
 /* ---------- main loop ---------- */
 let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsShown = 60, saveT = 15, autoT = 0;
 function loop(now) {
@@ -879,7 +894,7 @@ function loop(now) {
   if (G.started) rebuildGrass();
   if (G.started || G.cine) updateCamera(rdt);
   const dayK = updateSky(dt);
-  updateSparks(rdt); if (G.started) { updateAmbientFx(dt, dayK); updateWeather(dt); updateAmbience(rdt, dayK); }
+  updateSparks(rdt); updateWarp(rdt); if (G.started) { updateAmbientFx(dt, dayK); updateWeather(dt); updateAmbience(rdt, dayK); }
   updateHUD(rdt);
   const combat = G.started && ENEMIES.some(e => e.alive && ['chase', 'windup', 'attack'].includes(e.state) && Math.hypot(e.x - P.pos.x, e.z - P.pos.z) < 30) || !!BOSS && BOSS.alive;
   if (!updateMusic(rdt, combat)) musicTick(rdt, combat, isNight());

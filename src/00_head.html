@@ -191,6 +191,84 @@ body.touch #prompt kbd{display:none}
   #menu .tabs button{font-size:15px;padding:7px 10px}
   #menu .tabs{padding-right:44px}
 }
+
+/* ================= UI polish v0.3 ================= */
+#fade.white{background:radial-gradient(circle,#ffffff,#d8f4ff 60%,#9fd8ff)}
+.hrt{transition:transform .2s}
+.hrt.hit{animation:hhit .4s}
+@keyframes hhit{30%{transform:translateX(-2px) scale(1.15)}60%{transform:translateX(2px)}}
+#res{gap:8px}
+#res .r,#shardsHud{background:rgba(14,12,9,.55);border:1px solid rgba(239,230,207,.22);padding:3px 10px 3px 7px;border-radius:14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+#shardsHud{padding:5px 9px;gap:5px}
+#gems{display:inline-block;transition:transform .12s;min-width:14px}
+#miniRing{position:absolute;inset:-9px;width:182px;height:182px;pointer-events:none}
+@media (max-width:700px){#miniRing{inset:-7px;width:122px;height:122px}}
+#mini{border:2px solid #2a2219;box-shadow:0 0 0 2px rgba(239,230,207,.85),0 6px 18px rgba(0,0,0,.55)}
+#miniN{display:none}
+#clock{background:rgba(14,12,9,.55);border:1px solid rgba(239,230,207,.22);border-radius:14px;padding:2px 10px;width:auto;left:auto;right:max(28px,env(safe-area-inset-right));top:196px}
+#obj{width:290px;background:linear-gradient(90deg,rgba(14,12,9,0),rgba(14,12,9,.62) 30%);padding:7px 12px 8px 26px;border-right:3px solid var(--gold);border-radius:6px 0 0 6px;top:228px}
+#obj b{font-size:12px}
+@media (max-width:700px){#clock{top:128px;right:12px}#obj{top:156px}}
+#prompt{background:rgba(14,12,9,.72);border:1px solid rgba(239,230,207,.35);padding:6px 16px 6px 8px;border-radius:22px;animation:pin .22s ease-out}
+@keyframes pin{from{opacity:0;transform:translate(-50%,8px) scale(.94)}}
+.toast{border-radius:0 18px 18px 0;padding:6px 16px 6px 12px;display:flex;align-items:center;gap:8px;background:linear-gradient(90deg,rgba(14,12,9,.85),rgba(14,12,9,.55));border-left:3px solid var(--gold)}
+.toast:before{content:'';width:8px;height:8px;transform:rotate(45deg);background:var(--gold);flex:none}
+#banner .l{animation:none}
+#banner.on .l{animation:track 1.4s cubic-bezier(.2,.7,.2,1)}
+@keyframes track{from{letter-spacing:.45em;opacity:0;filter:blur(6px)}}
+#banner.on .s{animation:fadeup 1.4s .3s both}
+@keyframes fadeup{from{opacity:0;transform:translateY(6px)}}
+#bossbar .b{position:relative;height:14px;border-radius:2px;overflow:visible}
+#bossbar .b:before,#bossbar .b:after{content:'';position:absolute;top:50%;width:14px;height:14px;background:var(--paper);transform:translateY(-50%) rotate(45deg);box-shadow:0 0 0 2px var(--ink)}
+#bossbar .b:before{left:-10px}#bossbar .b:after{right:-10px}
+#bossbar .b em{position:absolute;left:0;top:0;height:100%;background:#fff3d6;transition:width .9s .35s ease-in;z-index:0}
+#bossbar .b i{position:relative;z-index:1}
+/* dialogue */
+#dlg{animation:dlgin .28s cubic-bezier(.2,.8,.2,1);background:linear-gradient(180deg,rgba(28,24,19,.95),rgba(16,14,11,.95));border-color:rgba(233,196,106,.55)}
+@keyframes dlgin{from{opacity:0;transform:translate(-50%,18px)}}
+#dlg:before,#dlg:after{content:'';position:absolute;width:10px;height:10px;transform:rotate(45deg);background:var(--gold);top:50%;margin-top:-5px;box-shadow:0 0 0 2px var(--ink)}
+#dlg:before{left:-7px}#dlg:after{right:-7px}
+#dlg .who{background:linear-gradient(#f4ead2,#e3d4ae);border:1px solid #b9a06a;box-shadow:0 2px 0 rgba(0,0,0,.4)}
+#dlg .t{font-family:'Alegreya Sans';letter-spacing:.01em}
+/* item get */
+#get .ic{position:relative}
+#get .ic:before{content:'';position:absolute;inset:-90px;border-radius:50%;background:repeating-conic-gradient(rgba(255,214,140,.35) 0 8deg,transparent 8deg 22deg);animation:spin 14s linear infinite;-webkit-mask:radial-gradient(circle,#000 20%,transparent 68%);mask:radial-gradient(circle,#000 20%,transparent 68%)}
+#get .ic svg{position:relative}
+@keyframes spin{to{transform:rotate(360deg)}}
+#get h2{animation:track 1s cubic-bezier(.2,.7,.2,1)}
+/* menu */
+#menu{animation:fadein .25s ease-out;background:radial-gradient(ellipse at center,rgba(20,17,13,.82),rgba(6,5,4,.94))}
+@keyframes fadein{from{opacity:0}}
+#menu .body{animation:menuin .3s cubic-bezier(.2,.8,.2,1)}
+@keyframes menuin{from{opacity:0;transform:translateY(10px) scale(.985)}}
+#menu .tabs{position:relative;border-bottom:1px solid rgba(217,205,176,.35)}
+#menu .tabs button{transition:color .15s,opacity .15s;position:relative}
+#menu .tabs button.on:after{content:'';position:absolute;left:50%;bottom:-6px;width:9px;height:9px;background:var(--gold);transform:translateX(-50%) rotate(45deg);box-shadow:0 0 0 2px #0c0a08}
+#menu .tabs button:hover{opacity:1}
+.qcard,.it{transition:transform .15s,border-color .15s;background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.02))}
+.it:hover,.qcard:hover{transform:translateY(-2px);border-color:rgba(233,196,106,.6)}
+#bigmap{box-shadow:0 0 0 1px #0c0a08,0 0 0 4px rgba(233,196,106,.5),0 18px 40px rgba(0,0,0,.6);border:none}
+/* title */
+#title .logo{position:relative}
+@keyframes shine{0%,60%{background-position:120% 0}100%{background-position:-30% 0}}
+#title .sub:before,#title .sub:after{content:'';display:inline-block;width:60px;height:1px;background:linear-gradient(90deg,transparent,var(--paper));vertical-align:middle;margin:0 14px}
+#title .sub:after{transform:scaleX(-1)}
+.mbtn{position:relative}
+.mbtn:not(.main):hover:before,.mbtn:not(.main):focus:before{content:'';position:absolute;left:10px;top:50%;width:8px;height:8px;background:var(--gold);transform:translateY(-50%) rotate(45deg)}
+#embers{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#embers i{position:absolute;bottom:-10px;width:4px;height:4px;border-radius:50%;background:#ffb060;box-shadow:0 0 8px 2px rgba(255,150,60,.8);animation:ember linear infinite;opacity:0}
+@keyframes ember{10%{opacity:1}90%{opacity:.8}to{transform:translate(var(--dx),-105vh);opacity:0}}
+#title .menu{animation:fadeup 1s .4s both}
+#title .logo{animation:logoin 1.6s cubic-bezier(.2,.7,.2,1),glow 5s ease-in-out 1.6s infinite}
+@keyframes glow{50%{text-shadow:0 0 44px rgba(255,160,80,.75),0 4px 0 #3a1d0c,0 8px 24px rgba(0,0,0,.6)}}
+@keyframes logoin{from{opacity:0;letter-spacing:.3em;filter:blur(8px)}}
+/* loading */
+#loading{background:radial-gradient(circle at 50% 45%,#2a1d12,#0d0b09 70%)}
+#loading .bar{width:260px;height:4px;border-radius:2px;overflow:hidden;background:#2c261d;box-shadow:0 0 0 1px rgba(233,196,106,.3)}
+#loading .bar i{background:linear-gradient(90deg,#ff8a3d,#ffd27a);box-shadow:0 0 12px #ff8a3d}
+@media (max-width:700px){#res{flex-wrap:wrap;max-width:200px;row-gap:5px}#res .r{padding:2px 8px 2px 5px}#obj{width:200px}}
+/* stamina */
+#stam{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 </style>
 </head>
 <body>
@@ -204,14 +282,14 @@ body.touch #prompt kbd{display:none}
     <span id="shardsHud"><i></i><i></i><i></i><i></i></span>
   </div>
   <div id="toasts"></div>
-  <div id="miniWrap"><canvas id="mini" width="200" height="200"></canvas><div id="miniN">N</div></div>
+  <div id="miniWrap"><canvas id="mini" width="200" height="200"></canvas><svg id="miniRing" viewBox="0 0 182 182"></svg><div id="miniN">N</div></div>
   <div id="clock" class="txt-o"></div>
   <div id="obj" class="txt-o"></div>
   <svg id="stam" viewBox="0 0 46 46"><circle cx="23" cy="23" r="18" stroke="rgba(0,0,0,.45)"/><circle id="stamC" cx="23" cy="23" r="18" stroke="#9be36b" stroke-linecap="round" transform="rotate(-90 23 23)"/></svg>
   <div id="prompt" class="txt-o hidden"></div>
   <div id="banner" class="txt-o"><div class="l"></div><div class="s"></div></div>
   <div id="trialbar" class="hidden"></div>
-  <div id="bossbar" class="hidden txt-o"><div class="n">The Hollow Warden</div><div class="b"><i></i></div></div>
+  <div id="bossbar" class="hidden txt-o"><div class="n">The Hollow Warden</div><div class="b"><em></em><i></i></div></div>
   <div id="lockret" class="hidden"></div>
   <div id="cross" class="hidden"></div>
   <div id="fps" class="hidden"></div>
@@ -232,7 +310,7 @@ body.touch #prompt kbd{display:none}
 </div>
 <div id="story"><p></p></div>
 <button id="skip" class="hidden">Skip</button>
-<div id="title" class="screen hidden">
+<div id="title" class="screen hidden"><div id="embers"></div>
   <div class="logo">Emberveil</div>
   <div class="sub">A tale of the fading wilds</div>
   <div class="menu" id="tmenu"></div>

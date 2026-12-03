@@ -142,3 +142,28 @@ function updateMusic(dt, combat) {
   }
   return !!(MP.cur && MP.src[MP.cur]);
 }
+
+/* ---------- warp (fast travel, respawn, shard) ---------- */
+const warpMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 }, a: { value: 0 }, col: { value: new THREE.Color(0x9fe8ff) } },
+  vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: 'uniform float t,a;uniform vec3 col;varying vec2 vUv;void main(){float s=sin(vUv.x*62.8+t*8.)*.5+.5;float v=pow(1.-vUv.y,1.6)*(.55+.45*s)*smoothstep(0.,.08,vUv.y);gl_FragColor=vec4(col*v*a*1.6,v*a);}' });
+const warpBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 34, 32, 1, true).translate(0, 17, 0), warpMat); warpBeam.visible = false; warpBeam.frustumCulled = false; scene.add(warpBeam);
+const warpRing = new THREE.Mesh(new THREE.RingGeometry(.6, 1, 48), new THREE.MeshBasicMaterial({ color: 0xbff2ff, transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); warpRing.rotation.x = -Math.PI / 2; warpRing.visible = false; scene.add(warpRing);
+const WARP = { t: 0, dur: 0, mode: '', x: 0, y: 0, z: 0 };
+function warpFx(mode, x, y, z, col = 0x9fe8ff) {
+  Object.assign(WARP, { t: 0, dur: mode === 'out' ? 1.1 : 1.3, mode, x, y, z });
+  warpMat.uniforms.col.value.setHex(col); warpRing.material.color.setHex(col);
+  warpBeam.position.set(x, y, z); warpRing.position.set(x, y + .08, z); warpBeam.visible = warpRing.visible = true;
+  if (ac) { tone(mode === 'out' ? 220 : 880, 1.1, 'sine', .12, 0, mode === 'out' ? 4 : .25); tone(mode === 'out' ? 330 : 1320, .9, 'triangle', .05, .05, mode === 'out' ? 3 : .3); noiseB(1, .08, 3000, 1, 'highpass'); }
+  for (let i = 0; i < 40; i++) { const a = rand(0, TAU), r = rand(.2, 1.6); PART.spawn({ x: x + Math.cos(a) * r, y: y + rand(0, 2), z: z + Math.sin(a) * r, vx: -Math.sin(a) * 1.5, vy: rand(4, 11), vz: Math.cos(a) * 1.5, life: rand(.6, 1.2), size: rand(.05, .11), col: i % 3 ? col : 0xffffff, grav: -2, drag: .6 }); }
+}
+function updateWarp(dt) {
+  if (!warpBeam.visible) return;
+  WARP.t += dt; const k = WARP.t / WARP.dur;
+  const a = WARP.mode === 'out' ? Math.sin(Math.min(1, k) * Math.PI) : Math.sin(Math.min(1, k) * Math.PI) * (k < .5 ? 1 : 1);
+  warpMat.uniforms.a.value = Math.max(0, a); warpMat.uniforms.t.value = WARP.t;
+  const w = WARP.mode === 'out' ? 1 + k * .2 - Math.max(0, k - .6) * 2 : 1.6 - k * .6; warpBeam.scale.set(Math.max(.05, w), 1, Math.max(.05, w));
+  warpRing.scale.setScalar(.5 + k * 4); warpRing.material.opacity = Math.max(0, 1 - k);
+  if (Math.random() < .6) PART.spawn({ x: WARP.x + rand(-.8, .8), y: WARP.y + rand(0, 3), z: WARP.z + rand(-.8, .8), vx: 0, vy: rand(3, 7), vz: 0, life: .7, size: .06, col: 0xffffff, grav: 0 });
+  if (k >= 1) { warpBeam.visible = warpRing.visible = false; }
+}

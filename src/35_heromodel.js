@@ -47,11 +47,12 @@ function heroAnimModel(dt, mlen, sprint) {
   else if (P.shield) A.play('Blocking', { fade: .1 });
   else if (!P.onGround) A.play(P.vel.y > 2 ? 'Jump_Start' : 'Jump_Idle', { once: P.vel.y > 2, fade: .12 });
   else if (HV.oneShot && G.time0 < HV.oneShot.until) A.play(HV.oneShot.name, { once: true, id: HV.oneShot.id, fade: .1 });
-  else if (hs > 7.5) A.play('Running_B', { ts: hs / 8.5 });
-  else if (hs > 2.6) A.play('Running_A', { ts: Math.max(.7, hs / 5.6) });
-  else if (hs > .4) A.play('Walking_A', { ts: Math.max(.6, hs / 1.8) });
-  else A.play('Idle');
+  else if (hs > 7.5) A.play('Running_B', { ts: hs / 8.5, fade: .3 });
+  else if (hs > 2.6) A.play('Running_A', { ts: Math.max(.75, hs / 5.6), fade: .28 });
+  else if (hs > .4) A.play('Walking_A', { ts: Math.max(.6, hs / 1.8), fade: .28 });
+  else A.play('Idle', { fade: .35 });
   HV.tilt.rotation.x = lerp(HV.tilt.rotation.x, tilt, 1 - Math.exp(-8 * dt));
+  if (HV.warpK) { if (HV.warpK > 0) { HV.warpS = Math.max(0, (HV.warpS ?? 1) - dt * 1.6); if (HV.warpS <= 0) HV.warpK = 0; } else { HV.warpS = Math.min(1, (HV.warpS ?? 0) + dt * 1.2); if (HV.warpS >= 1) HV.warpK = 0; } HV.tilt.scale.set(1 + (1 - (HV.warpS ?? 1)) * -.7, 1 + (1 - (HV.warpS ?? 1)) * 1.6, 1 + (1 - (HV.warpS ?? 1)) * -.7); HV.tilt.visible = (HV.warpS ?? 1) > .04; }
   HV.tilt.position.y = P.swim ? .35 : 0;
   HV.sword.visible = !P.aim; HV.bow.visible = P.aim;
   if (HV.bow.visible) { HV.bow.rotation.set(Math.PI / 2, 0, 0); }

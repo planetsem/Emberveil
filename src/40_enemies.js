@@ -395,7 +395,7 @@ function spawnBoss() {
   $('#bossbar').classList.remove('hidden'); updateBossBar();
   return e;
 }
-function updateBossBar() { if (BOSS) $('#bossbar .b i').style.width = (BOSS.hp / BOSS.maxHp * 100) + '%'; }
+function updateBossBar() { if (BOSS) { const w = (BOSS.hp / BOSS.maxHp * 100) + '%'; $('#bossbar .b i').style.width = w; $('#bossbar .b em').style.width = w; } }
 function hitBoss(e, dmg, nx, nz, kind) {
   if (e.state === 'intro' || e.state === 'dying') return;
   const mult = e.state === 'stunned' ? 2 : 1;
