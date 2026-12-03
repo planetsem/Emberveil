@@ -2264,14 +2264,26 @@ function updateAmbience(dt, dayK) {
 
 /* ---------- music player (streamed tracks, crossfades) ---------- */
 const TRACKS = { field: 'music/field.mp3', village: 'music/village.mp3', forest: 'music/forest.mp3', night: 'music/night.mp3', shrine: 'music/shrine.mp3', combat: 'music/combat.mp3', boss: 'music/boss.mp3' };
-const MP = { els: {}, gains: {}, cur: null, failed: {}, ok: false, combatHold: 0 };
-function musicEl(id) {
-  if (MP.els[id] || MP.failed[id] || !ac) return MP.els[id];
-  const a = new Audio(); a.src = TRACKS[id]; a.loop = true; a.preload = 'auto'; a.crossOrigin = 'anonymous';
-  a.addEventListener('error', () => { MP.failed[id] = true; });
-  try { const src = ac.createMediaElementSource(a), g = ac.createGain(); g.gain.value = 0; src.connect(g); g.connect(musicBus); MP.gains[id] = g; } catch (e) { MP.failed[id] = true; return null; }
-  MP.els[id] = a; return a;
+const MP = { buf: {}, loading: {}, failed: {}, src: {}, gains: {}, cur: null, combatHold: 0, used: [] };
+function musicLoad(id) {
+  if (MP.buf[id] || MP.loading[id] || MP.failed[id] || !ac) return;
+  MP.loading[id] = true;
+  fetch(TRACKS[id]).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+    .then(b => new Promise((res, rej) => ac.decodeAudioData(b, res, rej)))
+    .then(buf => { MP.buf[id] = buf; MP.loading[id] = false; })
+    .catch(() => { MP.failed[id] = true; MP.loading[id] = false; });
 }
+function musicStart(id) {
+  const g = MP.gains[id] || (MP.gains[id] = (() => { const x = ac.createGain(); x.gain.value = 0; x.connect(musicBus); return x; })());
+  if (MP.src[id]) return;
+  const s = ac.createBufferSource(); s.buffer = MP.buf[id]; s.loop = true; s.loopStart = 0; s.loopEnd = MP.buf[id].duration; s.connect(g);
+  const off = id === 'combat' || id === 'boss' ? 0 : (MP.pos && MP.pos[id] || 0) % MP.buf[id].duration;
+  s.start(0, off); s._t0 = ac.currentTime - off; MP.src[id] = s;
+  MP.used = MP.used.filter(x => x !== id); MP.used.push(id);
+  // keep memory low: forget decoded tracks that are not playing
+  while (MP.used.length > 3) { const old = MP.used.shift(); if (!MP.src[old] && old !== MP.cur) delete MP.buf[old]; else MP.used.push(old); if (MP.used.length > 3 && MP.used.every(x => MP.src[x])) break; }
+}
+function musicStop(id) { const s = MP.src[id]; if (!s) return; MP.pos = MP.pos || {}; MP.pos[id] = ac.currentTime - s._t0; try { s.stop(); } catch (e) {} s.disconnect(); delete MP.src[id]; }
 function wantedTrack(combat) {
   if (BOSS && BOSS.alive) return 'boss';
   if (combat) MP.combatHold = 4; if (MP.combatHold > 0) return 'combat';
@@ -2288,23 +2300,23 @@ function updateMusic(dt, combat) {
   let want = wantedTrack(combat);
   if (MP.failed[want]) want = Object.keys(TRACKS).find(k => !MP.failed[k] && k !== 'boss' && k !== 'combat') || null;
   if (!want) return false;
-  const el = musicEl(want); if (!el) return false;
-  if (MP.cur !== want) { MP.cur = want; el.currentTime = el.currentTime || 0; el.play().catch(() => {}); }
-  const fast = want === 'combat' || want === 'boss';
+  musicLoad(want);
+  if (MP.buf[want]) { MP.cur = want; musicStart(want); }
+  const fast = MP.cur === 'combat' || MP.cur === 'boss';
   for (const id in MP.gains) {
-    const g = MP.gains[id], target = id === MP.cur ? (id === 'combat' || id === 'boss' ? 1.15 : 1) : 0;
-    const rate = id === MP.cur ? (fast ? 3 : .7) : (fast ? 2.5 : .6);
+    const g = MP.gains[id], on = id === MP.cur, target = on ? (fast ? 1.1 : 1) : 0;
+    const rate = on ? (fast ? 3 : .7) : (fast ? 2.5 : .6);
     g.gain.value = lerp(g.gain.value, target, 1 - Math.exp(-rate * dt));
-    if (id !== MP.cur && g.gain.value < .01 && !MP.els[id].paused) { MP.els[id].pause(); if (id === 'combat' || id === 'boss') MP.els[id].currentTime = 0; }
+    if (!on && g.gain.value < .01 && MP.src[id]) musicStop(id);
   }
-  return MP.els[MP.cur] && !MP.els[MP.cur].paused && MP.els[MP.cur].readyState >= 2;
+  return !!(MP.cur && MP.src[MP.cur]);
 }
 /* =========================================================
    GAME: state, world objects, quests, trials, UI, save, loop
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
-  { v: '0.2', d: '2026-12-03', n: ['New animated hero, villagers and skeleton enemies with real weapons and shields', 'Hit sparks, dust, falling leaves, fireflies at night and rain showers with sound', 'Tab or I opens the inventory; birdsong by day and crickets at night'] },
+  { v: '0.2', d: '2026-12-03', n: ['New animated hero, villagers and skeleton enemies with real weapons and shields', 'Hit sparks, dust, falling leaves, fireflies at night and rain showers with sound', 'Tab or I opens the inventory; birdsong by day and crickets at night', 'New orchestral soundtrack: themes for the village, open fields, forest, night, shrines, battles and the final boss'] },
   { v: '0.1', d: '2026-12-03', n: ['First release: open world, sword, shield and bow combat, four shrine trials, watchtowers, the Hollow Warden'] },
 ];
 const G = {
