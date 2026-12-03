@@ -76,7 +76,7 @@ function skinEnemy(e) {
   if (!ASSET.ready || e.skin || !SKIN_OF[e.type]) return;
   const [mk, wr, wl] = SKIN_OF[e.type](regionAt(e.x, e.z).id);
   if (ASSET.human) {
-    const spec = e.type === 'archer' ? HUMAN.hollowArcher : e.type === 'brute' ? HUMAN.brute : mk === 'sk_minion' ? HUMAN.hollowF : HUMAN.hollow;
+    const spec = e.type === 'archer' ? HUMAN.hollowArcher : e.type === 'brute' ? (hash2(Math.round(e.x), Math.round(e.z)) < .4 && ASSET.gltf.h_body_f ? HUMAN.bruteF : HUMAN.brute) : mk === 'sk_minion' ? HUMAN.hollowF : HUMAN.hollow;
     const m = buildHuman(spec); if (!m) return;
     e.body.children.forEach(c => c.visible = false); m.scale.setScalar(e.type === 'brute' ? 1 : .97); e.body.add(m);
     e.mats = m.userData.mats;
@@ -99,13 +99,15 @@ function animSkin(e, dt, st, moving) {
   const S = e.skin, A = S.anim, T = e.T;
   if (st !== S.last) { if (st === 'windup') S.atkN++; if (st === 'stun') S.hitN++; S.last = st; }
   if (st === 'stun') A.play('Hit_A', { once: true, id: S.hitN, ts: 1.5, fade: .05 });
-  else if (st === 'idle' || st === 'return') A.play(moving ? 'Walking_D_Skeletons' : 'Idle', { ts: moving ? 1 : 1 });
+  else if (st === 'idle' || st === 'return') A.play(moving ? 'Walking_D_Skeletons' : (S.m.userData.bones && e.camp && e.type === 'grub' && hash2(Math.round(e.home.x * 3), Math.round(e.home.z * 3)) < .5 ? 'Sit' : 'Idle'), { ts: 1 });
   else if (st === 'alert') A.play('Taunt', { once: true, id: S.atkN, ts: 1.6, fade: .1 });
   else if (st === 'chase') A.play(moving ? 'Running_C' : 'Idle_Combat', { ts: moving ? T.speed / 4.6 : 1 });
   else if (st === 'windup' || st === 'attack') {
     if (T.ranged) A.play(st === 'windup' ? '2H_Ranged_Aiming' : '2H_Ranged_Shoot', { once: st === 'attack', fade: .1 });
+    else if (e.type === 'brute' && S.m.userData.bones && S.atkN % 2) { const n = 'Hook', d = A.dur(n); A.play(n, { once: true, id: S.atkN, ts: d * .5 / (T.tw + .1), fade: .08 }); }
     else { const n = e.type === 'brute' ? '2H_Melee_Attack_Chop' : '1H_Melee_Attack_Chop', d = A.dur(n); A.play(n, { once: true, id: S.atkN, ts: d * .48 / (T.tw + .1), fade: .08 }); }
-  } else A.play('Idle_Combat');
+  } else if (st === 'recover' && T.ranged && S.m.userData.bones) A.play('Reload', { once: true, id: 'rl' + S.atkN, fade: .1 });
+  else A.play('Idle_Combat');
   if (Math.hypot(P.pos.x - e.x, P.pos.z - e.z) < 80) { A.update(dt); if (S.m.userData.bones) alignHeld(S.m); }
 }
 

@@ -1293,8 +1293,8 @@ const MODEL_FILES = {
   sword: 'i_sword', shield: 'i_shield', arrow: 'i_arrow', arrows: 'i_arrows', quiver: 'i_quiver', mug: 'i_mug',
   s_blade: 'i_sblade', s_axe: 'i_saxe', s_crossbow: 'i_scrossbow', s_shield: 'i_sshield', s_shield_l: 'i_sshield_l', s_staff: 'i_sstaff',
   w_dagger: 'w_dagger', w_axe1: 'w_axe1', w_axe2: 'w_axe2', w_claymore: 'w_claymore', w_royal: 'w_royal', s_round: 's_round', s_square: 's_square', s_spikes: 's_spikes', s_barb: 's_barb', s_bonetower: 's_bonetower', b_xbow: 'b_xbow',
-  n_commontree_1: 'n_commontree_1', n_commontree_2: 'n_commontree_2', n_commontree_3: 'n_commontree_3', n_commontree_4: 'n_commontree_4', n_commontree_5: 'n_commontree_5', n_pine_2: 'n_pine_2', n_pine_4: 'n_pine_4', n_pine_5: 'n_pine_5', n_bush_common: 'n_bush_common', n_bush_common_flowers: 'n_bush_common_flowers', n_rock_medium_1: 'n_rock_medium_1', n_rock_medium_2: 'n_rock_medium_2', n_rock_medium_3: 'n_rock_medium_3', n_fern_1: 'n_fern_1', n_plant_1_big: 'n_plant_1_big', n_flower_3_group: 'n_flower_3_group', n_flower_4_group: 'n_flower_4_group', n_mushroom_common: 'n_mushroom_common', n_grass_common_tall: 'n_grass_common_tall',
-  h_anims1: 'h_anims1', h_anims2: 'h_anims2', h_ranger_m: 'h_ranger_m', h_ranger_f: 'h_ranger_f', h_peasant_m: 'h_peasant_m', h_peasant_f: 'h_peasant_f', h_head_m: 'h_head_m', h_head_f: 'h_head_f', h_body_m: 'h_body_m',
+  n_kit: 'n_kit',
+  h_anims1: 'h_anims1', h_anims2: 'h_anims2', h_anims3: 'h_anims3', h_anims4: 'h_anims4', h_body_f: 'h_body_f', hair_buzzedfemale: 'hair_buzzedfemale', h_mannequin: 'h_mannequin', h_ranger_m: 'h_ranger_m', h_ranger_f: 'h_ranger_f', h_peasant_m: 'h_peasant_m', h_peasant_f: 'h_peasant_f', h_head_m: 'h_head_m', h_head_f: 'h_head_f', h_body_m: 'h_body_m',
   hair_simpleparted: 'hair_simpleparted', hair_buns: 'hair_buns', hair_beard: 'hair_beard', hair_long: 'hair_long', hair_buzzed: 'hair_buzzed',
   anims: 'anims', anims_skel: 'anims_skel',
 };
@@ -1306,7 +1306,7 @@ function loadAssets(onProgress) {
   }))).then(() => {
     if (ASSET.gltf.anims) ASSET.gltf.anims.animations.forEach(c => ASSET.clips[c.name] = c);
     if (ASSET.gltf.anims_skel) ASSET.gltf.anims_skel.animations.forEach(c => ASSET.skelClips[c.name] = c);
-    ASSET.hclips = {}; ['h_anims1', 'h_anims2'].forEach(k => ASSET.gltf[k] && ASSET.gltf[k].animations.forEach(c => ASSET.hclips[c.name] = c));
+    ASSET.hclips = {}; ['h_anims1', 'h_anims2', 'h_anims3', 'h_anims4'].forEach(k => ASSET.gltf[k] && ASSET.gltf[k].animations.forEach(c => ASSET.hclips[c.name] = c));
     ASSET.human = !!(ASSET.gltf.h_ranger_m && ASSET.gltf.h_head_m && ASSET.gltf.h_anims1);
     ASSET.ready = !!(ASSET.gltf.hero && ASSET.gltf.anims);
     if (ASSET.gltf.hero) recolorHero(ASSET.gltf.hero.scene);
@@ -1441,6 +1441,14 @@ const HUMAN = {
   hollowF: { outfit: 'h_peasant_f', parts: ['h_head_f', 'hair_long'], tint: 0xb0a8b8, skin: 0x9aae96, eyes: 0xffb040 },
   hollowArcher: { outfit: 'h_ranger_f', parts: ['h_head_f', 'hair_long'], tint: 0x9a7aa8, skin: 0x9aae96, eyes: 0xffb040 },
   brute: { outfit: 'h_body_m', parts: [], tint: 0xc0b8b0, skin: 0x9aa890, eyes: 0xff5030 },
+  farmer: { outfit: 'h_peasant_m', parts: ['h_head_m', 'hair_buzzed'], tint: 0xe8dcc8 },
+  gardener: { outfit: 'h_peasant_f', parts: ['h_head_f', 'hair_buzzedfemale'], tint: 0xd8e0c8 },
+  woodcutter: { outfit: 'h_peasant_m', parts: ['h_head_m', 'hair_long', 'hair_beard'], tint: 0xc8b8a8 },
+  teller: { outfit: 'h_peasant_f', parts: ['h_head_f', 'hair_long'], tint: 0xe0c8c0 },
+  dancer: { outfit: 'h_peasant_f', parts: ['h_head_f', 'hair_buns'], tint: 0xf0d8b8 },
+  porter: { outfit: 'h_peasant_m', parts: ['h_head_m', 'hair_simpleparted'], tint: 0xc0c8d8 },
+  watch: { outfit: 'h_ranger_f', parts: ['h_head_f', 'hair_buzzedfemale'], tint: 0xb8b0c0 },
+  bruteF: { outfit: 'h_body_f', parts: ['hair_buzzedfemale'], tint: 0xc0b8b0, skin: 0x9aa890, eyes: 0xff5030 },
   warden: { outfit: 'h_ranger_m', parts: ['h_head_m'], tint: 0x5a4a52, skin: 0x7a8078, eyes: 0xff6020 },
 };
 /* weapon grip: aligns KayKit items (blade along +Y) to the UAL hand bones */
@@ -1456,9 +1464,9 @@ const HUMAN_ALIAS = {
   Blocking: 'Idle_Shield_Loop', Block_Hit: 'Shield_OneShot', '1H_Ranged_Aiming': 'Pistol_Aim_Neutral', '2H_Ranged_Aiming': 'Pistol_Aim_Neutral', '1H_Ranged_Shoot': 'Pistol_Shoot',
   PickUp: 'PickUp_Table', Interact: 'Chest_Open', Cheer: 'Yes', Sit_Floor_Idle: 'Sitting_Idle_Loop', Unarmed_Idle: 'Idle_Loop', Spellcast_Shoot: 'Spell_Simple_Shoot',
   Talk: 'Idle_Talking_Loop', FoldArms: 'Idle_FoldArms_Loop', Lantern: 'Idle_Lantern_Loop', Eat: 'Consume', Surf: 'Slide_Loop', Swim: 'Swim_Fwd_Loop', SwimIdle: 'Swim_Idle_Loop',
-  Z_Idle: 'Zombie_Idle_Loop', Z_Walk: 'Zombie_Walk_Fwd_Loop', Z_Scratch: 'Zombie_Scratch', Punch: 'Punch_Cross', Hook: 'Melee_Hook', Throw: 'OverhandThrow', Knockback: 'Hit_Knockback',
+  Z_Idle: 'Zombie_Idle_Loop', Z_Walk: 'Zombie_Walk_Fwd_Loop', Z_Scratch: 'Zombie_Scratch', Punch: 'Punch_Cross', Hook: 'Melee_Hook', Throw: 'OverhandThrow', Knockback: 'Hit_Knockback', Harvest: 'Farm_Harvest', Water: 'Farm_Watering', Plant: 'Farm_PlantSeed', Chop: 'TreeChopping_Loop', SitTalk: 'Sitting_Talking_Loop', Dance: 'Dance_Loop', Carry: 'Walk_Carry_Loop', Torch: 'Idle_Torch_Loop', Rise: 'LayToIdle', Sit: 'Sitting_Idle_Loop', Reload: 'Pistol_Reload', Shake: 'Idle_No_Loop', Fix: 'Fixing_Kneeling', Lean: 'Idle_Rail_Loop',
   Walking_D_Skeletons: 'Zombie_Walk_Fwd_Loop', Running_C: 'Jog_Fwd_Loop', Idle_Combat: 'Sword_Idle', Taunt: 'Zombie_Scratch', '2H_Ranged_Shoot': 'Pistol_Shoot',
-  Spawn_Ground_Skeletons: 'Jump_Land', Skeletons_Awaken_Floor: 'Jump_Land', Death_C_Skeletons: 'Death01', '1H_Melee_Attack_Jump_Chop': 'Sword_Heavy_Combo',
+  Spawn_Ground_Skeletons: 'LayToIdle', Skeletons_Awaken_Floor: 'LayToIdle', Death_C_Skeletons: 'Death01', '1H_Melee_Attack_Jump_Chop': 'Sword_Heavy_Combo',
 };
 let _hlib = null;
 function humanLib() {
@@ -1498,21 +1506,33 @@ function alignHeld(m) { if (!m.userData.held) { m.userData.held = []; m.traverse
    Near chunks swap the low-poly placeholders for these.
    ========================================================= */
 const VEG_VARIANTS = {
-  oak: ['n_commontree_1', 'n_commontree_3', 'n_commontree_5'], autumn: ['n_commontree_2', 'n_commontree_3'], birch: ['n_commontree_4'],
-  pine: ['n_pine_2', 'n_pine_4', 'n_pine_5'], bush: ['n_bush_common', 'n_bush_common_flowers'], rock: ['n_rock_medium_1', 'n_rock_medium_2', 'n_rock_medium_3'],
-  fern: ['n_fern_1', 'n_plant_1_big', 'n_flower_3_group', 'n_flower_4_group', 'n_mushroom_common', 'n_grass_common_tall'],
+  oak: ['CommonTree_1', 'CommonTree_3', 'CommonTree_5'], autumn: ['CommonTree_2', 'CommonTree_3'], birch: ['CommonTree_4'],
+  pine: ['Pine_1', 'Pine_2', 'Pine_3', 'Pine_4', 'Pine_5'], bush: ['Bush_Common', 'Bush_Common_Flowers'], rock: ['Rock_Medium_1', 'Rock_Medium_2', 'Rock_Medium_3'],
+  twisted: ['TwistedTree_1', 'TwistedTree_2', 'TwistedTree_3', 'TwistedTree_4', 'TwistedTree_5'], dead: ['DeadTree_1', 'DeadTree_2', 'DeadTree_3', 'DeadTree_4', 'DeadTree_5'],
+  fern: ['Fern_1', 'Plant_1', 'Plant_1_Big', 'Plant_7', 'Plant_7_Big', 'Flower_3_Group', 'Flower_4_Group', 'Mushroom_Common', 'Grass_Common_Tall', 'Grass_Wispy_Tall'],
+  meadow: ['Grass_Common_Short', 'Grass_Wispy_Short', 'Clover_1', 'Clover_2', 'Flower_3_Single', 'Flower_4_Single', 'Grass_Common_Tall', 'Petal_1', 'Petal_2', 'Petal_3', 'Petal_4', 'Petal_5'],
+  stone: ['Pebble_Round_1', 'Pebble_Round_2', 'Pebble_Round_3', 'Pebble_Round_4', 'Pebble_Round_5', 'Pebble_Square_1', 'Pebble_Square_2', 'Pebble_Square_3', 'Pebble_Square_4', 'Pebble_Square_5', 'Pebble_Square_6',
+    'RockPath_Round_Small_1', 'RockPath_Round_Small_2', 'RockPath_Round_Small_3', 'RockPath_Round_Thin', 'RockPath_Round_Wide', 'RockPath_Square_Small_1', 'RockPath_Square_Small_2', 'RockPath_Square_Small_3', 'RockPath_Square_Thin', 'RockPath_Square_Wide'],
+  fungus: ['Mushroom_Laetiporus', 'Mushroom_Common'],
 };
-const VEG_SCALE = { oak: .95, autumn: .95, birch: .9, pine: 1, bush: 1.1, rock: 1, fern: 1.1 };
+const VEG_SCALE = { oak: .95, autumn: .95, birch: .9, pine: 1, bush: 1.1, rock: 1, fern: .8, twisted: .55, dead: .7, meadow: 1, stone: 1.2, fungus: 1.2 };
 function vegParts(key) {
-  const g = ASSET.gltf[key]; if (!g) return null;
-  g.scene.updateMatrixWorld(true); const parts = [];
-  g.scene.traverse(o => { if (!o.isMesh) return; const geo = o.geometry.clone().applyMatrix4(o.matrixWorld); parts.push({ geo, mat: o.material }); });
+  const kit = ASSET.gltf.n_kit; if (!kit) return null;
+  const node = kit.scene.children.find(c => c.name === key) || kit.scene.getObjectByName(key); if (!node) return null;
+  kit.scene.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(node.matrixWorld).invert(), mm = new THREE.Matrix4(); const parts = [];
+  node.traverse(o => { if (!o.isMesh) return; const g0 = o.geometry; const geo = new THREE.BufferGeometry();
+    for (const a in g0.attributes) { const at = g0.attributes[a], src = at.isInterleavedBufferAttribute ? at.data.array : at.array; const n = at.count * at.itemSize, out = new Float32Array(n);
+      const div = src instanceof Float32Array || !src ? 1 : src instanceof Int8Array ? 127 : src instanceof Uint8Array ? 255 : src instanceof Int16Array ? 32767 : src instanceof Uint16Array ? 65535 : 1;
+      for (let i = 0; i < at.count; i++) for (let c = 0; c < at.itemSize; c++) { const v = c === 0 ? at.getX(i) : c === 1 ? at.getY(i) : c === 2 ? at.getZ(i) : at.getW(i); out[i * at.itemSize + c] = div === 1 ? v : Math.max(v / div, -1); }
+      geo.setAttribute(a, new THREE.BufferAttribute(out, at.itemSize)); }
+    if (g0.index) geo.setIndex(g0.index.clone());
+    geo.applyMatrix4(mm.multiplyMatrices(inv, o.matrixWorld)); parts.push({ geo, mat: o.material }); });
   return parts;
 }
 const _vegMats = new Map();
 function vegMat(src) {
   if (_vegMats.has(src)) return _vegMats.get(src);
-  const leafy = /Leaves|Grass|Flowers|Fern/i.test(src.name || '');
+  const leafy = /Leaves|Grass|Flowers|Fern/i.test(src.name || '') || src.transparent || src.alphaTest > 0;
   const m = new THREE.MeshStandardMaterial({ map: src.map || null, color: 0xffffff, roughness: .9, metalness: 0, alphaTest: leafy ? .45 : 0, side: leafy ? THREE.DoubleSide : THREE.FrontSide });
   if (m.map) m.map.encoding = THREE.LinearEncoding;
   if (leafy && VEG_PAINT) VEG_PAINT(m, /Grass|Flowers/i.test(src.name) ? .03 : .025, .72, 1.12);
@@ -1521,12 +1541,27 @@ function vegMat(src) {
   _vegMats.set(src, m); return m;
 }
 function upgradeVeg() {
-  if (!ASSET.ready || VEG_DET_ON || !ASSET.gltf.n_commontree_1) return;
+  if (!ASSET.ready || VEG_DET_ON || !ASSET.gltf.n_kit) return;
   const P0 = {}; for (const k in VEG_VARIANTS) for (const v of VEG_VARIANTS[k]) if (!P0[v]) P0[v] = vegParts(v);
+  for (const k in VEG_VARIANTS) VEG_VARIANTS[k] = VEG_VARIANTS[k].filter(v => P0[v] && P0[v].length);
   // ground plants under forest trees (detail only)
   const extra = []; seedN = 777;
   for (const t of TREES) if (t.k !== 'rock' && t.k !== 'bush') { const n = t.k === 'pine' ? 1 : 2; for (let i = 0; i < n; i++) { const a = srand() * TAU, r = 1.6 + srand() * 3, x = t.x + Math.cos(a) * r, z = t.z + Math.sin(a) * r; const ty = typeAt(x, z); if (ty === 1 || ty === 5 || ty === 7) continue; extra.push({ x, z, h: groundH(x, z), k: 'fern', s: .7 + srand() * .6 }); } }
-  const all = TREES.concat(extra), byCk = {};
+  // landmark twisted trees, dead trees in the gloomy south-east and high peaks, fungus at their feet
+  const reK = t => { if (t.k === 'rock' || t.k === 'bush') return t.k; const hh = hash2(Math.round(t.x * 1.7), Math.round(t.z * 2.3)); const reg = regionAt(t.x, t.z).id;
+    if (reg === 'thorn' && hh < .45) return 'dead'; if (t.k === 'pine' && t.h > 62 && hh < .25) return 'dead'; if ((t.k === 'oak' || t.k === 'autumn') && hh < .035) return 'twisted'; return t.k; };
+  const trees = TREES.map(t => { const k = reK(t); return k === t.k ? t : Object.assign({}, t, { k, s: k === 'twisted' ? t.s * 1.1 : t.s }); });
+  for (const t of trees) if (t.k === 'dead' || t.k === 'twisted') { const a = hash2(Math.round(t.x), Math.round(t.z)) * TAU; extra.push({ x: t.x + Math.cos(a) * .9, z: t.z + Math.sin(a) * .9, h: groundH(t.x + Math.cos(a) * .9, t.z + Math.sin(a) * .9), k: 'fungus', s: .8 + hash2(Math.round(t.z), 3) * .5 }); }
+  // meadow detail and stones along the roads
+  seedN = 991;
+  for (let gz = -HALF + 3; gz < HALF - 3; gz += 3.4) for (let gx = -HALF + 3; gx < HALF - 3; gx += 3.4) {
+    const x = gx + sr(-1.6, 1.6), z = gz + sr(-1.6, 1.6), ty = typeAt(x, z), rd = roadDist(x, z), r = srand();
+    if (ty === 5 || ty === 7) continue; const h = groundH(x, z); if (h < 1.6) continue;
+    if (rd < 3.6 && rd > 1.4 && r < .32) extra.push({ x, z, h, k: 'stone', s: .7 + srand() * .7 });
+    else if (rd > 4 && (ty === 0 || ty === 6) && r < .3) extra.push({ x, z, h, k: 'meadow', s: .8 + srand() * .6 });
+    else if (ty === 3 && r < .05) extra.push({ x, z, h, k: 'stone', s: 1.4 + srand() });
+  }
+  const all = trees.concat(extra), byCk = {};
   for (const t of all) { const ck = Math.floor((t.x + HALF) / VEG_CH) + ',' + Math.floor((t.z + HALF) / VEG_CH); (byCk[ck] = byCk[ck] || []).push(t); }
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), up = new V3(0, 1, 0), sv = new V3(), pv = new V3();
   for (const ck in byCk) {
@@ -1549,7 +1584,7 @@ function upgradeVeg() {
           im.setColorAt(i, col);
         });
         if (im.instanceColor) im.instanceColor.needsUpdate = true;
-        const small = ts[0].k === 'fern' || ts[0].k === 'bush';
+        const small = /fern|bush|meadow|stone|fungus/.test(ts[0].k);
         im.castShadow = !small && ts[0].k !== 'rock' || (ts[0].k === 'rock' && false); im.receiveShadow = true;
         if (mat.userData.depth) im.customDepthMaterial = mat.userData.depth;
         im.userData.always = ts[0].k === 'rock';
@@ -1748,12 +1783,12 @@ function hurtHero(q, sx, sz, opts = {}) {
   const front = Math.abs(angDiff(P.yaw, Math.atan2(sx - P.pos.x, sz - P.pos.z))) < 1.25;
   if (P.shield && front && !opts.unblockable) {
     const perfect = G.time0 - inp.shieldT < .22;
-    if (perfect) { SFX.parry(); G.slow = .5; spawnBurst(P.pos.x + Math.sin(P.yaw), P.pos.y + 1.2, P.pos.z + Math.cos(P.yaw), 0xfff1b0, 18, 6, .12); toast('Perfect guard!'); return 'parry'; }
+    if (perfect) { HV.parryT = G.time0 + .5; SFX.parry(); G.slow = .5; spawnBurst(P.pos.x + Math.sin(P.yaw), P.pos.y + 1.2, P.pos.z + Math.cos(P.yaw), 0xfff1b0, 18, 6, .12); toast('Perfect guard!'); return 'parry'; }
     if (G.inv) wear('shields', 1); SFX.block(); hitSpark(P.pos.x + Math.sin(P.yaw) * .7, P.pos.y + 1.1, P.pos.z + Math.cos(P.yaw) * .7, 0xffe08a, 1.4); useSta(8); P.vel.x += dx / dl * 5; P.vel.z += dz / dl * 5; spawnBurst(P.pos.x + Math.sin(P.yaw) * .6, P.pos.y + 1.1, P.pos.z + Math.cos(P.yaw) * .6, 0xffe08a, 8, 4, .08);
     return 'block';
   }
   if (G.buff && G.buff.type === 'tough') q = Math.max(1, q - 2);
-  P.hp = Math.max(0, P.hp - q); P.iframe = .9; P.hurtT = .35; P.atk = 0; P.charge = 0; P.gliding = false;
+  P.kbHit = !!opts.kb || q >= 6; P.hp = Math.max(0, P.hp - q); P.iframe = .9; P.hurtT = P.kbHit ? .6 : .35; P.atk = 0; P.charge = 0; P.gliding = false;
   P.vel.x = dx / dl * (opts.kb || 9); P.vel.z = dz / dl * (opts.kb || 9); if (P.onGround) P.vel.y = 4;
   CAM.shake = Math.max(CAM.shake, .45); G.hitstop = .07; SFX.hurt(); flashHurt();
   spawnBurst(P.pos.x, P.pos.y + 1.1, P.pos.z, 0xff6050, 10, 5, .1);
@@ -2090,9 +2125,10 @@ function heroAnimModel(dt, mlen, sprint) {
   else if (P.atk > 0) { const hv = G.inv && heavyWeapon(), a = atkTable()[P.atk - 1], n = (hv ? HCLIP.heavy : HCLIP.atk)[P.atk - 1], d = A.dur(n); A.play(n, { once: true, id: P.atkId, ts: d * .78 / a.dur, at: d * .12, fade: .06 }); }
   else if (P.spin > 0) A.play('2H_Melee_Attack_Spin', { once: true, id: 's' + P.atkId, ts: A.dur('2H_Melee_Attack_Spin') / .55, fade: .05 });
   else if (P.charge > 0) A.play('2H_Melee_Idle', { fade: .12 });
-  else if (P.hurtT > 0) A.play('Hit_A', { once: true, id: 'h' + HV.hurtN, ts: 1.6, fade: .05 });
+  else if (P.hurtT > 0) A.play(HV.human && P.kbHit ? 'Knockback' : 'Hit_A', { once: true, id: 'h' + HV.hurtN, ts: HV.human && P.kbHit ? 1.2 : 1.6, fade: .05 });
   else if (P.aim) A.play(HV.bowIsX ? '2H_Ranged_Aiming' : '1H_Ranged_Aiming', { fade: .12 });
   else if (P.surf && HV.human) A.play('Surf', { fade: .15 });
+  else if (P.shield && HV.human && HV.parryT > G.time0) A.play('Block_Hit', { once: true, id: 'p' + HV.parryT, ts: 1.4, fade: .05 });
   else if (P.shield) A.play('Blocking', { fade: .1 });
   else if (!P.onGround) A.play(P.vel.y > 2 ? 'Jump_Start' : 'Jump_Idle', { once: P.vel.y > 2, fade: .12 });
   else if (HV.oneShot && G.time0 < HV.oneShot.until) A.play(HV.oneShot.name, { once: true, id: HV.oneShot.id, fade: .1 });
@@ -2195,7 +2231,7 @@ function skinEnemy(e) {
   if (!ASSET.ready || e.skin || !SKIN_OF[e.type]) return;
   const [mk, wr, wl] = SKIN_OF[e.type](regionAt(e.x, e.z).id);
   if (ASSET.human) {
-    const spec = e.type === 'archer' ? HUMAN.hollowArcher : e.type === 'brute' ? HUMAN.brute : mk === 'sk_minion' ? HUMAN.hollowF : HUMAN.hollow;
+    const spec = e.type === 'archer' ? HUMAN.hollowArcher : e.type === 'brute' ? (hash2(Math.round(e.x), Math.round(e.z)) < .4 && ASSET.gltf.h_body_f ? HUMAN.bruteF : HUMAN.brute) : mk === 'sk_minion' ? HUMAN.hollowF : HUMAN.hollow;
     const m = buildHuman(spec); if (!m) return;
     e.body.children.forEach(c => c.visible = false); m.scale.setScalar(e.type === 'brute' ? 1 : .97); e.body.add(m);
     e.mats = m.userData.mats;
@@ -2218,13 +2254,15 @@ function animSkin(e, dt, st, moving) {
   const S = e.skin, A = S.anim, T = e.T;
   if (st !== S.last) { if (st === 'windup') S.atkN++; if (st === 'stun') S.hitN++; S.last = st; }
   if (st === 'stun') A.play('Hit_A', { once: true, id: S.hitN, ts: 1.5, fade: .05 });
-  else if (st === 'idle' || st === 'return') A.play(moving ? 'Walking_D_Skeletons' : 'Idle', { ts: moving ? 1 : 1 });
+  else if (st === 'idle' || st === 'return') A.play(moving ? 'Walking_D_Skeletons' : (S.m.userData.bones && e.camp && e.type === 'grub' && hash2(Math.round(e.home.x * 3), Math.round(e.home.z * 3)) < .5 ? 'Sit' : 'Idle'), { ts: 1 });
   else if (st === 'alert') A.play('Taunt', { once: true, id: S.atkN, ts: 1.6, fade: .1 });
   else if (st === 'chase') A.play(moving ? 'Running_C' : 'Idle_Combat', { ts: moving ? T.speed / 4.6 : 1 });
   else if (st === 'windup' || st === 'attack') {
     if (T.ranged) A.play(st === 'windup' ? '2H_Ranged_Aiming' : '2H_Ranged_Shoot', { once: st === 'attack', fade: .1 });
+    else if (e.type === 'brute' && S.m.userData.bones && S.atkN % 2) { const n = 'Hook', d = A.dur(n); A.play(n, { once: true, id: S.atkN, ts: d * .5 / (T.tw + .1), fade: .08 }); }
     else { const n = e.type === 'brute' ? '2H_Melee_Attack_Chop' : '1H_Melee_Attack_Chop', d = A.dur(n); A.play(n, { once: true, id: S.atkN, ts: d * .48 / (T.tw + .1), fade: .08 }); }
-  } else A.play('Idle_Combat');
+  } else if (st === 'recover' && T.ranged && S.m.userData.bones) A.play('Reload', { once: true, id: 'rl' + S.atkN, fade: .1 });
+  else A.play('Idle_Combat');
   if (Math.hypot(P.pos.x - e.x, P.pos.z - e.z) < 80) { A.update(dt); if (S.m.userData.bones) alignHeld(S.m); }
 }
 
@@ -2989,6 +3027,7 @@ function eatItem(kind, ref) {
   let heal = 0, buff = null, dur = 0, sta = 0, extra = 0;
   if (kind === 'mat') { const d = ITEMS[ref]; if (!d.heal) { toast("You can't eat that"); return false; } INV().mats[ref]--; if (!INV().mats[ref]) delete INV().mats[ref]; heal = d.heal; }
   else { const f = ref; heal = f.heal; buff = f.buff; dur = f.dur; sta = f.sta || 0; extra = f.extra || 0; INV().food.splice(INV().food.indexOf(f), 1); }
+  IV.ate = true;
   P.hp = Math.min(P.maxHp + (G.extraHp || 0), P.hp + heal);
   if (extra) { G.extraHp = Math.max(G.extraHp || 0, extra); P.hp = P.maxHp + G.extraHp; }
   if (sta) { P.sta = Math.min(P.maxSta, P.sta + sta); P.exhausted = false; }
@@ -3113,7 +3152,7 @@ function openInventory(tab) {
   if (tab) IV.tab = tab; IV.sel = Math.min(IV.sel, Math.max(0, invEntries(IV.tab).length - 1));
   $('#invs').classList.remove('hidden'); invPreviewDirty = true; renderInv(); SFX.ui();
 }
-function closeInventory() { IV.open = false; $('#invs').classList.add('hidden'); G.paused = false; SFX.ui(); tryLock(); }
+function closeInventory() { if (IV.ate) { IV.ate = false; heroOneShot('Eat', 1.7); } IV.open = false; $('#invs').classList.add('hidden'); G.paused = false; SFX.ui(); tryLock(); }
 function renderInv() {
   $('#invTabs').innerHTML = INV_TABS.map(([id, n, ic]) => `<button data-t="${id}" class="${id === IV.tab ? 'on' : ''}" title="${n}"><svg viewBox="0 0 44 44">${ic}</svg><span>${n}</span></button>`).join('');
   $$('#invTabs button').forEach(b => b.onclick = () => { IV.tab = b.dataset.t; IV.sel = 0; SFX.ui(); renderInv(); });
@@ -3244,6 +3283,7 @@ async function doCook() {
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '0.6', d: '2026-12-03', n: ['Meadowrest comes alive: farmers, a woodcutter, a dancer by the hearth, a porter and a night watch, plus a training mannequin you can spar with', 'Ancient twisted trees, dead woods in the gloomy south, mushrooms, clover, wild flowers, petals and stones along the roads', 'More animations: knockback on heavy hits, a shield flourish on perfect guards, eating, Hollows resting at camp and rising from the ground, archers reloading'] },
   { v: '0.5', d: '2026-12-03', n: ['A more realistic look: new human hero, villagers and Hollow enemies with real animations, natural lighting and no more cartoon outlines', 'Forests rebuilt with detailed trees, ferns, flowers and rocks', 'Your hero now grips swords and shields properly, raises the shield to block and rides it when shield surfing'] },
   { v: '0.4', d: '2026-12-03', n: ['New inventory: weapons, bows, shields, materials, food and key items, with a 3D view of your hero', 'Weapons, bows and shields wear out and break; skeletons drop their gear', 'Gather apples, herbs and mushrooms and cook meals with buffs; perfect dodge for a flurry rush; shield surfing'] },
   { v: '0.3', d: '2026-12-03', n: ['Living water with shallows, foam and sun glints; painted trees that sway in the wind; drifting clouds', 'Light-beam effect when you fast travel or respawn; smoother movement and camera', 'Redesigned HUD, compass map, menus, dialogue and title screen'] },
@@ -3367,6 +3407,40 @@ function upgradeNPCs() {
     n.g.children.forEach(c => c.visible = false); m.scale.setScalar(s); n.g.add(m); toonify(m);
     if (id === 'guard') hideParts(m, ['Knight_Cape']);
     n.anim = new Animator(m, ASSET.clips); n.anim.play(idle, { at: Math.random() * 2 }); n.headBone = findBone(m, 'head'); n.model = m;
+  }
+}
+/* ambient villagers going about their day, and a training mannequin */
+const VILLAGERS = [];
+function villagerSpot(x, z) { for (let r = 0; r < 12; r += .8) for (let a = 0; a < TAU; a += .7) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (Math.abs(getFloor(px, pz, groundH(px, pz) + 3) - groundH(px, pz)) < .15 && !BOXES.some(b => px > b.x0 - .8 && px < b.x1 + .8 && pz > b.z0 - .8 && pz < b.z1 + .8)) return { x: px, z: pz }; } return { x, z }; }
+function addVillagers() {
+  if (!ASSET.human || VILLAGERS.length) return;
+  const V = VILLAGE, L = [['farmer', 16, -12, 'Harvest', 0], ['gardener', 19, -8, 'Water', 1.2], ['farmer', 13, -6, 'Plant', 2.4], ['woodcutter', -18, 4, 'Chop', -1.6], ['teller', -6, 13, 'SitTalk', 2.8], ['dancer', -2.5, 14, 'Dance', 3.6],
+    ['watch', 4, -20, 'Torch', 3.1], ['porter', 8, 6, 'Carry', 0, { to: [-8, 6] }], ['woodcutter', 10, 16, 'Fix', -.6], ['teller', 20, 2, 'Lean', 1.4]];
+  for (const [spec, dx, dz, clip, yaw, o] of L) {
+    const m = buildHuman(HUMAN[spec]); if (!m) continue; const sp = villagerSpot(V.x + dx, V.z + dz);
+    const g = new THREE.Group(); g.add(m); m.scale.setScalar(.95); g.position.set(sp.x, groundH(sp.x, sp.z) - (clip === 'SitTalk' ? 0 : 0), sp.z); g.rotation.y = yaw; scene.add(g); PROPS.push(g);
+    const A = new Animator(m, humanLib()); A.play(clip, { at: Math.random() * 3 });
+    const v = { g, m, A, clip, from: { x: sp.x, z: sp.z }, to: o && o.to ? villagerSpot(V.x + o.to[0], V.z + o.to[1]) : null, k: 0, dir: 1 };
+    if (!v.to) addCol(sp.x, sp.z, .45, g.position.y + 1.8);
+    VILLAGERS.push(v);
+  }
+  if (ASSET.gltf.h_mannequin) {
+    const sp = villagerSpot(V.x + 9, V.z - 15), m = THREE.SkeletonUtils.clone(ASSET.gltf.h_mannequin.scene); toonify(m).forEach(mt => { mt.map = null; mt.color.set(0xb89468); mt.roughness = .7; mt.needsUpdate = true; });
+    let sk = null; m.traverse(o => { if (o.isSkinnedMesh && !sk) sk = o; }); const bones = {}; if (sk) sk.skeleton.bones.forEach(b => bones[b.name] = b); m.userData.bones = bones;
+    const g = new THREE.Group(); g.add(m); g.position.set(sp.x, groundH(sp.x, sp.z), sp.z); g.rotation.y = Math.PI; scene.add(g); PROPS.push(g); addCol(sp.x, sp.z, .45, g.position.y + 1.8);
+    const A = new Animator(m, humanLib()); A.play('Sword_Block', { at: .3 });
+    const sh = itemModel('shield'); seatItem(sh, 'shield', m); if (bones.hand_l) bones.hand_l.add(sh);
+    VILLAGERS.push({ g, m, A, clip: 'Sword_Block', dummy: true, hitN: 0, lastHit: 0 });
+  }
+}
+function updateVillagers(dt) {
+  for (const v of VILLAGERS) {
+    const d = Math.hypot(P.pos.x - v.g.position.x, P.pos.z - v.g.position.z); if (d > 110) continue;
+    if (v.to) { const L = Math.hypot(v.to.x - v.from.x, v.to.z - v.from.z) || 1; v.k += v.dir * dt * 1.2 / L; if (v.k > 1 || v.k < 0) { v.k = clamp(v.k, 0, 1); v.dir *= -1; }
+      const x = lerp(v.from.x, v.to.x, v.k), z = lerp(v.from.z, v.to.z, v.k); v.g.position.set(x, groundH(x, z), z); v.g.rotation.y = Math.atan2((v.to.x - v.from.x) * v.dir, (v.to.z - v.from.z) * v.dir); }
+    if (v.dummy) { if (P.atk > 0 && d < 2.6 && G.time0 - v.lastHit > .35 && Math.abs(angDiff(P.yaw, Math.atan2(v.g.position.x - P.pos.x, v.g.position.z - P.pos.z))) < 1.1) { v.lastHit = G.time0; v.hitN++; v.A.play('Hit_A', { once: true, id: v.hitN, fade: .05 }); SFX.hit(); hitSpark(v.g.position.x, v.g.position.y + 1.3, v.g.position.z, 0xffe0b0, 1.4); v.backT = G.time0 + .7; }
+      else if (v.backT && G.time0 > v.backT) { v.backT = 0; v.A.play('Sword_Block', { fade: .3 }); } }
+    v.A.update(dt);
   }
 }
 const questMark = new THREE.Sprite(alertMat); questMark.scale.set(.8, .8, 1); scene.add(questMark);
@@ -3773,6 +3847,7 @@ function updateWorld(dt) {
   TOWERS.forEach(tw => { tw.crystal.rotation.y += dt * .8; tw.crystal.position.y = tw.top + 2.4 + Math.sin(t * 1.5 + tw.x) * .12; });
   LANTERNS.forEach(L => { if (!L.got) L.lan.rotation.z = Math.sin(t * 1.4 + L.x) * .12; });
   CAMPS.forEach(c => { if (!c.fire) return; c.fire.scale.set(1 + Math.sin(t * 13 + c.x) * .12, 1 + Math.sin(t * 17 + c.z) * .2, 1 + Math.cos(t * 11) * .12); if (Math.random() < dt * 8 && Math.hypot(P.pos.x - c.x, P.pos.z - c.z) < 60) PART.spawn({ x: c.x + rand(-.3, .3), y: c.y + 1, z: c.z + rand(-.3, .3), vx: rand(-.3, .3), vy: rand(1.5, 3), vz: rand(-.3, .3), life: rand(.5, 1), size: .07, col: 0xffb050, grav: 0 }); });
+  updateVillagers(dt);
   for (const id in NPCS) { const n = NPCS[id]; const d = Math.hypot(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z); const want = d < 8 ? angDiff(n.g.rotation.y, Math.atan2(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z)) : 0; n.look = lerp(n.look || 0, clamp(want, -1, 1), 1 - Math.exp(-4 * dt)); if (n.anim) { if (d < 90) n.anim.update(dt); if (n.headBone) n.headBone.rotation.y += n.look * .8; } else { n.head.rotation.y = n.look; n.g.children[0].scale.y = 1 + Math.sin(t * 2 + n.g.position.x) * .015; } }
   const showQ = G.quest.main === 0 || G.quest.main === 3 ? NPCS.maren : (G.quest.pip === 2 ? NPCS.pip : null);
   questMark.visible = !!showQ; if (showQ) questMark.position.set(showQ.g.position.x, showQ.g.position.y + 2.5 + Math.sin(t * 3) * .1, showQ.g.position.z);
@@ -4163,7 +4238,7 @@ function loop(now) {
 /* ---------- boot ---------- */
 async function boot() {
   await loadAssets(k => { $('#lbar').style.width = Math.round(k * 100) + '%'; });
-  heroUseModel(); ENEMIES.forEach(skinEnemy); upgradeNPCs(); upgradeVeg(); spawnGatherables();
+  heroUseModel(); ENEMIES.forEach(skinEnemy); upgradeNPCs(); addVillagers(); upgradeVeg(); spawnGatherables();
   $('#invClose').onclick = closeInventory; $('#cookClose').onclick = closeCooking; $('#cookGo').onclick = doCook;
   addInter({ x: VILLAGE.x - 4, z: VILLAGE.z + 9.5, y: VY + 1, r: 1.8, label: () => 'Cook', act: openCooking });
   CAMPS.forEach(c => addInter({ x: c.x, z: c.z, y: c.y + 1, r: 2.6, label: () => c.cleared || c.enemies.every(e => !e.alive) ? 'Cook' : null, act: openCooking }));

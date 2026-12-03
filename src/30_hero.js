@@ -186,12 +186,12 @@ function hurtHero(q, sx, sz, opts = {}) {
   const front = Math.abs(angDiff(P.yaw, Math.atan2(sx - P.pos.x, sz - P.pos.z))) < 1.25;
   if (P.shield && front && !opts.unblockable) {
     const perfect = G.time0 - inp.shieldT < .22;
-    if (perfect) { SFX.parry(); G.slow = .5; spawnBurst(P.pos.x + Math.sin(P.yaw), P.pos.y + 1.2, P.pos.z + Math.cos(P.yaw), 0xfff1b0, 18, 6, .12); toast('Perfect guard!'); return 'parry'; }
+    if (perfect) { HV.parryT = G.time0 + .5; SFX.parry(); G.slow = .5; spawnBurst(P.pos.x + Math.sin(P.yaw), P.pos.y + 1.2, P.pos.z + Math.cos(P.yaw), 0xfff1b0, 18, 6, .12); toast('Perfect guard!'); return 'parry'; }
     if (G.inv) wear('shields', 1); SFX.block(); hitSpark(P.pos.x + Math.sin(P.yaw) * .7, P.pos.y + 1.1, P.pos.z + Math.cos(P.yaw) * .7, 0xffe08a, 1.4); useSta(8); P.vel.x += dx / dl * 5; P.vel.z += dz / dl * 5; spawnBurst(P.pos.x + Math.sin(P.yaw) * .6, P.pos.y + 1.1, P.pos.z + Math.cos(P.yaw) * .6, 0xffe08a, 8, 4, .08);
     return 'block';
   }
   if (G.buff && G.buff.type === 'tough') q = Math.max(1, q - 2);
-  P.hp = Math.max(0, P.hp - q); P.iframe = .9; P.hurtT = .35; P.atk = 0; P.charge = 0; P.gliding = false;
+  P.kbHit = !!opts.kb || q >= 6; P.hp = Math.max(0, P.hp - q); P.iframe = .9; P.hurtT = P.kbHit ? .6 : .35; P.atk = 0; P.charge = 0; P.gliding = false;
   P.vel.x = dx / dl * (opts.kb || 9); P.vel.z = dz / dl * (opts.kb || 9); if (P.onGround) P.vel.y = 4;
   CAM.shake = Math.max(CAM.shake, .45); G.hitstop = .07; SFX.hurt(); flashHurt();
   spawnBurst(P.pos.x, P.pos.y + 1.1, P.pos.z, 0xff6050, 10, 5, .1);

@@ -46,9 +46,10 @@ function heroAnimModel(dt, mlen, sprint) {
   else if (P.atk > 0) { const hv = G.inv && heavyWeapon(), a = atkTable()[P.atk - 1], n = (hv ? HCLIP.heavy : HCLIP.atk)[P.atk - 1], d = A.dur(n); A.play(n, { once: true, id: P.atkId, ts: d * .78 / a.dur, at: d * .12, fade: .06 }); }
   else if (P.spin > 0) A.play('2H_Melee_Attack_Spin', { once: true, id: 's' + P.atkId, ts: A.dur('2H_Melee_Attack_Spin') / .55, fade: .05 });
   else if (P.charge > 0) A.play('2H_Melee_Idle', { fade: .12 });
-  else if (P.hurtT > 0) A.play('Hit_A', { once: true, id: 'h' + HV.hurtN, ts: 1.6, fade: .05 });
+  else if (P.hurtT > 0) A.play(HV.human && P.kbHit ? 'Knockback' : 'Hit_A', { once: true, id: 'h' + HV.hurtN, ts: HV.human && P.kbHit ? 1.2 : 1.6, fade: .05 });
   else if (P.aim) A.play(HV.bowIsX ? '2H_Ranged_Aiming' : '1H_Ranged_Aiming', { fade: .12 });
   else if (P.surf && HV.human) A.play('Surf', { fade: .15 });
+  else if (P.shield && HV.human && HV.parryT > G.time0) A.play('Block_Hit', { once: true, id: 'p' + HV.parryT, ts: 1.4, fade: .05 });
   else if (P.shield) A.play('Blocking', { fade: .1 });
   else if (!P.onGround) A.play(P.vel.y > 2 ? 'Jump_Start' : 'Jump_Idle', { once: P.vel.y > 2, fade: .12 });
   else if (HV.oneShot && G.time0 < HV.oneShot.until) A.play(HV.oneShot.name, { once: true, id: HV.oneShot.id, fade: .1 });

@@ -41,6 +41,14 @@ const HUMAN = {
   hollowF: { outfit: 'h_peasant_f', parts: ['h_head_f', 'hair_long'], tint: 0xb0a8b8, skin: 0x9aae96, eyes: 0xffb040 },
   hollowArcher: { outfit: 'h_ranger_f', parts: ['h_head_f', 'hair_long'], tint: 0x9a7aa8, skin: 0x9aae96, eyes: 0xffb040 },
   brute: { outfit: 'h_body_m', parts: [], tint: 0xc0b8b0, skin: 0x9aa890, eyes: 0xff5030 },
+  farmer: { outfit: 'h_peasant_m', parts: ['h_head_m', 'hair_buzzed'], tint: 0xe8dcc8 },
+  gardener: { outfit: 'h_peasant_f', parts: ['h_head_f', 'hair_buzzedfemale'], tint: 0xd8e0c8 },
+  woodcutter: { outfit: 'h_peasant_m', parts: ['h_head_m', 'hair_long', 'hair_beard'], tint: 0xc8b8a8 },
+  teller: { outfit: 'h_peasant_f', parts: ['h_head_f', 'hair_long'], tint: 0xe0c8c0 },
+  dancer: { outfit: 'h_peasant_f', parts: ['h_head_f', 'hair_buns'], tint: 0xf0d8b8 },
+  porter: { outfit: 'h_peasant_m', parts: ['h_head_m', 'hair_simpleparted'], tint: 0xc0c8d8 },
+  watch: { outfit: 'h_ranger_f', parts: ['h_head_f', 'hair_buzzedfemale'], tint: 0xb8b0c0 },
+  bruteF: { outfit: 'h_body_f', parts: ['hair_buzzedfemale'], tint: 0xc0b8b0, skin: 0x9aa890, eyes: 0xff5030 },
   warden: { outfit: 'h_ranger_m', parts: ['h_head_m'], tint: 0x5a4a52, skin: 0x7a8078, eyes: 0xff6020 },
 };
 /* weapon grip: aligns KayKit items (blade along +Y) to the UAL hand bones */
@@ -56,9 +64,9 @@ const HUMAN_ALIAS = {
   Blocking: 'Idle_Shield_Loop', Block_Hit: 'Shield_OneShot', '1H_Ranged_Aiming': 'Pistol_Aim_Neutral', '2H_Ranged_Aiming': 'Pistol_Aim_Neutral', '1H_Ranged_Shoot': 'Pistol_Shoot',
   PickUp: 'PickUp_Table', Interact: 'Chest_Open', Cheer: 'Yes', Sit_Floor_Idle: 'Sitting_Idle_Loop', Unarmed_Idle: 'Idle_Loop', Spellcast_Shoot: 'Spell_Simple_Shoot',
   Talk: 'Idle_Talking_Loop', FoldArms: 'Idle_FoldArms_Loop', Lantern: 'Idle_Lantern_Loop', Eat: 'Consume', Surf: 'Slide_Loop', Swim: 'Swim_Fwd_Loop', SwimIdle: 'Swim_Idle_Loop',
-  Z_Idle: 'Zombie_Idle_Loop', Z_Walk: 'Zombie_Walk_Fwd_Loop', Z_Scratch: 'Zombie_Scratch', Punch: 'Punch_Cross', Hook: 'Melee_Hook', Throw: 'OverhandThrow', Knockback: 'Hit_Knockback',
+  Z_Idle: 'Zombie_Idle_Loop', Z_Walk: 'Zombie_Walk_Fwd_Loop', Z_Scratch: 'Zombie_Scratch', Punch: 'Punch_Cross', Hook: 'Melee_Hook', Throw: 'OverhandThrow', Knockback: 'Hit_Knockback', Harvest: 'Farm_Harvest', Water: 'Farm_Watering', Plant: 'Farm_PlantSeed', Chop: 'TreeChopping_Loop', SitTalk: 'Sitting_Talking_Loop', Dance: 'Dance_Loop', Carry: 'Walk_Carry_Loop', Torch: 'Idle_Torch_Loop', Rise: 'LayToIdle', Sit: 'Sitting_Idle_Loop', Reload: 'Pistol_Reload', Shake: 'Idle_No_Loop', Fix: 'Fixing_Kneeling', Lean: 'Idle_Rail_Loop',
   Walking_D_Skeletons: 'Zombie_Walk_Fwd_Loop', Running_C: 'Jog_Fwd_Loop', Idle_Combat: 'Sword_Idle', Taunt: 'Zombie_Scratch', '2H_Ranged_Shoot': 'Pistol_Shoot',
-  Spawn_Ground_Skeletons: 'Jump_Land', Skeletons_Awaken_Floor: 'Jump_Land', Death_C_Skeletons: 'Death01', '1H_Melee_Attack_Jump_Chop': 'Sword_Heavy_Combo',
+  Spawn_Ground_Skeletons: 'LayToIdle', Skeletons_Awaken_Floor: 'LayToIdle', Death_C_Skeletons: 'Death01', '1H_Melee_Attack_Jump_Chop': 'Sword_Heavy_Combo',
 };
 let _hlib = null;
 function humanLib() {

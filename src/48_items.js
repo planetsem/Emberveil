@@ -217,6 +217,7 @@ function eatItem(kind, ref) {
   let heal = 0, buff = null, dur = 0, sta = 0, extra = 0;
   if (kind === 'mat') { const d = ITEMS[ref]; if (!d.heal) { toast("You can't eat that"); return false; } INV().mats[ref]--; if (!INV().mats[ref]) delete INV().mats[ref]; heal = d.heal; }
   else { const f = ref; heal = f.heal; buff = f.buff; dur = f.dur; sta = f.sta || 0; extra = f.extra || 0; INV().food.splice(INV().food.indexOf(f), 1); }
+  IV.ate = true;
   P.hp = Math.min(P.maxHp + (G.extraHp || 0), P.hp + heal);
   if (extra) { G.extraHp = Math.max(G.extraHp || 0, extra); P.hp = P.maxHp + G.extraHp; }
   if (sta) { P.sta = Math.min(P.maxSta, P.sta + sta); P.exhausted = false; }

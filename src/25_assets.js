@@ -8,8 +8,8 @@ const MODEL_FILES = {
   sword: 'i_sword', shield: 'i_shield', arrow: 'i_arrow', arrows: 'i_arrows', quiver: 'i_quiver', mug: 'i_mug',
   s_blade: 'i_sblade', s_axe: 'i_saxe', s_crossbow: 'i_scrossbow', s_shield: 'i_sshield', s_shield_l: 'i_sshield_l', s_staff: 'i_sstaff',
   w_dagger: 'w_dagger', w_axe1: 'w_axe1', w_axe2: 'w_axe2', w_claymore: 'w_claymore', w_royal: 'w_royal', s_round: 's_round', s_square: 's_square', s_spikes: 's_spikes', s_barb: 's_barb', s_bonetower: 's_bonetower', b_xbow: 'b_xbow',
-  n_commontree_1: 'n_commontree_1', n_commontree_2: 'n_commontree_2', n_commontree_3: 'n_commontree_3', n_commontree_4: 'n_commontree_4', n_commontree_5: 'n_commontree_5', n_pine_2: 'n_pine_2', n_pine_4: 'n_pine_4', n_pine_5: 'n_pine_5', n_bush_common: 'n_bush_common', n_bush_common_flowers: 'n_bush_common_flowers', n_rock_medium_1: 'n_rock_medium_1', n_rock_medium_2: 'n_rock_medium_2', n_rock_medium_3: 'n_rock_medium_3', n_fern_1: 'n_fern_1', n_plant_1_big: 'n_plant_1_big', n_flower_3_group: 'n_flower_3_group', n_flower_4_group: 'n_flower_4_group', n_mushroom_common: 'n_mushroom_common', n_grass_common_tall: 'n_grass_common_tall',
-  h_anims1: 'h_anims1', h_anims2: 'h_anims2', h_ranger_m: 'h_ranger_m', h_ranger_f: 'h_ranger_f', h_peasant_m: 'h_peasant_m', h_peasant_f: 'h_peasant_f', h_head_m: 'h_head_m', h_head_f: 'h_head_f', h_body_m: 'h_body_m',
+  n_kit: 'n_kit',
+  h_anims1: 'h_anims1', h_anims2: 'h_anims2', h_anims3: 'h_anims3', h_anims4: 'h_anims4', h_body_f: 'h_body_f', hair_buzzedfemale: 'hair_buzzedfemale', h_mannequin: 'h_mannequin', h_ranger_m: 'h_ranger_m', h_ranger_f: 'h_ranger_f', h_peasant_m: 'h_peasant_m', h_peasant_f: 'h_peasant_f', h_head_m: 'h_head_m', h_head_f: 'h_head_f', h_body_m: 'h_body_m',
   hair_simpleparted: 'hair_simpleparted', hair_buns: 'hair_buns', hair_beard: 'hair_beard', hair_long: 'hair_long', hair_buzzed: 'hair_buzzed',
   anims: 'anims', anims_skel: 'anims_skel',
 };
@@ -21,7 +21,7 @@ function loadAssets(onProgress) {
   }))).then(() => {
     if (ASSET.gltf.anims) ASSET.gltf.anims.animations.forEach(c => ASSET.clips[c.name] = c);
     if (ASSET.gltf.anims_skel) ASSET.gltf.anims_skel.animations.forEach(c => ASSET.skelClips[c.name] = c);
-    ASSET.hclips = {}; ['h_anims1', 'h_anims2'].forEach(k => ASSET.gltf[k] && ASSET.gltf[k].animations.forEach(c => ASSET.hclips[c.name] = c));
+    ASSET.hclips = {}; ['h_anims1', 'h_anims2', 'h_anims3', 'h_anims4'].forEach(k => ASSET.gltf[k] && ASSET.gltf[k].animations.forEach(c => ASSET.hclips[c.name] = c));
     ASSET.human = !!(ASSET.gltf.h_ranger_m && ASSET.gltf.h_head_m && ASSET.gltf.h_anims1);
     ASSET.ready = !!(ASSET.gltf.hero && ASSET.gltf.anims);
     if (ASSET.gltf.hero) recolorHero(ASSET.gltf.hero.scene);

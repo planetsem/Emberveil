@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '0.6', d: '2026-12-03', n: ['Meadowrest comes alive: farmers, a woodcutter, a dancer by the hearth, a porter and a night watch, plus a training mannequin you can spar with', 'Ancient twisted trees, dead woods in the gloomy south, mushrooms, clover, wild flowers, petals and stones along the roads', 'More animations: knockback on heavy hits, a shield flourish on perfect guards, eating, Hollows resting at camp and rising from the ground, archers reloading'] },
   { v: '0.5', d: '2026-12-03', n: ['A more realistic look: new human hero, villagers and Hollow enemies with real animations, natural lighting and no more cartoon outlines', 'Forests rebuilt with detailed trees, ferns, flowers and rocks', 'Your hero now grips swords and shields properly, raises the shield to block and rides it when shield surfing'] },
   { v: '0.4', d: '2026-12-03', n: ['New inventory: weapons, bows, shields, materials, food and key items, with a 3D view of your hero', 'Weapons, bows and shields wear out and break; skeletons drop their gear', 'Gather apples, herbs and mushrooms and cook meals with buffs; perfect dodge for a flurry rush; shield surfing'] },
   { v: '0.3', d: '2026-12-03', n: ['Living water with shallows, foam and sun glints; painted trees that sway in the wind; drifting clouds', 'Light-beam effect when you fast travel or respawn; smoother movement and camera', 'Redesigned HUD, compass map, menus, dialogue and title screen'] },
@@ -126,6 +127,40 @@ function upgradeNPCs() {
     n.g.children.forEach(c => c.visible = false); m.scale.setScalar(s); n.g.add(m); toonify(m);
     if (id === 'guard') hideParts(m, ['Knight_Cape']);
     n.anim = new Animator(m, ASSET.clips); n.anim.play(idle, { at: Math.random() * 2 }); n.headBone = findBone(m, 'head'); n.model = m;
+  }
+}
+/* ambient villagers going about their day, and a training mannequin */
+const VILLAGERS = [];
+function villagerSpot(x, z) { for (let r = 0; r < 12; r += .8) for (let a = 0; a < TAU; a += .7) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (Math.abs(getFloor(px, pz, groundH(px, pz) + 3) - groundH(px, pz)) < .15 && !BOXES.some(b => px > b.x0 - .8 && px < b.x1 + .8 && pz > b.z0 - .8 && pz < b.z1 + .8)) return { x: px, z: pz }; } return { x, z }; }
+function addVillagers() {
+  if (!ASSET.human || VILLAGERS.length) return;
+  const V = VILLAGE, L = [['farmer', 16, -12, 'Harvest', 0], ['gardener', 19, -8, 'Water', 1.2], ['farmer', 13, -6, 'Plant', 2.4], ['woodcutter', -18, 4, 'Chop', -1.6], ['teller', -6, 13, 'SitTalk', 2.8], ['dancer', -2.5, 14, 'Dance', 3.6],
+    ['watch', 4, -20, 'Torch', 3.1], ['porter', 8, 6, 'Carry', 0, { to: [-8, 6] }], ['woodcutter', 10, 16, 'Fix', -.6], ['teller', 20, 2, 'Lean', 1.4]];
+  for (const [spec, dx, dz, clip, yaw, o] of L) {
+    const m = buildHuman(HUMAN[spec]); if (!m) continue; const sp = villagerSpot(V.x + dx, V.z + dz);
+    const g = new THREE.Group(); g.add(m); m.scale.setScalar(.95); g.position.set(sp.x, groundH(sp.x, sp.z) - (clip === 'SitTalk' ? 0 : 0), sp.z); g.rotation.y = yaw; scene.add(g); PROPS.push(g);
+    const A = new Animator(m, humanLib()); A.play(clip, { at: Math.random() * 3 });
+    const v = { g, m, A, clip, from: { x: sp.x, z: sp.z }, to: o && o.to ? villagerSpot(V.x + o.to[0], V.z + o.to[1]) : null, k: 0, dir: 1 };
+    if (!v.to) addCol(sp.x, sp.z, .45, g.position.y + 1.8);
+    VILLAGERS.push(v);
+  }
+  if (ASSET.gltf.h_mannequin) {
+    const sp = villagerSpot(V.x + 9, V.z - 15), m = THREE.SkeletonUtils.clone(ASSET.gltf.h_mannequin.scene); toonify(m).forEach(mt => { mt.map = null; mt.color.set(0xb89468); mt.roughness = .7; mt.needsUpdate = true; });
+    let sk = null; m.traverse(o => { if (o.isSkinnedMesh && !sk) sk = o; }); const bones = {}; if (sk) sk.skeleton.bones.forEach(b => bones[b.name] = b); m.userData.bones = bones;
+    const g = new THREE.Group(); g.add(m); g.position.set(sp.x, groundH(sp.x, sp.z), sp.z); g.rotation.y = Math.PI; scene.add(g); PROPS.push(g); addCol(sp.x, sp.z, .45, g.position.y + 1.8);
+    const A = new Animator(m, humanLib()); A.play('Sword_Block', { at: .3 });
+    const sh = itemModel('shield'); seatItem(sh, 'shield', m); if (bones.hand_l) bones.hand_l.add(sh);
+    VILLAGERS.push({ g, m, A, clip: 'Sword_Block', dummy: true, hitN: 0, lastHit: 0 });
+  }
+}
+function updateVillagers(dt) {
+  for (const v of VILLAGERS) {
+    const d = Math.hypot(P.pos.x - v.g.position.x, P.pos.z - v.g.position.z); if (d > 110) continue;
+    if (v.to) { const L = Math.hypot(v.to.x - v.from.x, v.to.z - v.from.z) || 1; v.k += v.dir * dt * 1.2 / L; if (v.k > 1 || v.k < 0) { v.k = clamp(v.k, 0, 1); v.dir *= -1; }
+      const x = lerp(v.from.x, v.to.x, v.k), z = lerp(v.from.z, v.to.z, v.k); v.g.position.set(x, groundH(x, z), z); v.g.rotation.y = Math.atan2((v.to.x - v.from.x) * v.dir, (v.to.z - v.from.z) * v.dir); }
+    if (v.dummy) { if (P.atk > 0 && d < 2.6 && G.time0 - v.lastHit > .35 && Math.abs(angDiff(P.yaw, Math.atan2(v.g.position.x - P.pos.x, v.g.position.z - P.pos.z))) < 1.1) { v.lastHit = G.time0; v.hitN++; v.A.play('Hit_A', { once: true, id: v.hitN, fade: .05 }); SFX.hit(); hitSpark(v.g.position.x, v.g.position.y + 1.3, v.g.position.z, 0xffe0b0, 1.4); v.backT = G.time0 + .7; }
+      else if (v.backT && G.time0 > v.backT) { v.backT = 0; v.A.play('Sword_Block', { fade: .3 }); } }
+    v.A.update(dt);
   }
 }
 const questMark = new THREE.Sprite(alertMat); questMark.scale.set(.8, .8, 1); scene.add(questMark);
@@ -532,6 +567,7 @@ function updateWorld(dt) {
   TOWERS.forEach(tw => { tw.crystal.rotation.y += dt * .8; tw.crystal.position.y = tw.top + 2.4 + Math.sin(t * 1.5 + tw.x) * .12; });
   LANTERNS.forEach(L => { if (!L.got) L.lan.rotation.z = Math.sin(t * 1.4 + L.x) * .12; });
   CAMPS.forEach(c => { if (!c.fire) return; c.fire.scale.set(1 + Math.sin(t * 13 + c.x) * .12, 1 + Math.sin(t * 17 + c.z) * .2, 1 + Math.cos(t * 11) * .12); if (Math.random() < dt * 8 && Math.hypot(P.pos.x - c.x, P.pos.z - c.z) < 60) PART.spawn({ x: c.x + rand(-.3, .3), y: c.y + 1, z: c.z + rand(-.3, .3), vx: rand(-.3, .3), vy: rand(1.5, 3), vz: rand(-.3, .3), life: rand(.5, 1), size: .07, col: 0xffb050, grav: 0 }); });
+  updateVillagers(dt);
   for (const id in NPCS) { const n = NPCS[id]; const d = Math.hypot(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z); const want = d < 8 ? angDiff(n.g.rotation.y, Math.atan2(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z)) : 0; n.look = lerp(n.look || 0, clamp(want, -1, 1), 1 - Math.exp(-4 * dt)); if (n.anim) { if (d < 90) n.anim.update(dt); if (n.headBone) n.headBone.rotation.y += n.look * .8; } else { n.head.rotation.y = n.look; n.g.children[0].scale.y = 1 + Math.sin(t * 2 + n.g.position.x) * .015; } }
   const showQ = G.quest.main === 0 || G.quest.main === 3 ? NPCS.maren : (G.quest.pip === 2 ? NPCS.pip : null);
   questMark.visible = !!showQ; if (showQ) questMark.position.set(showQ.g.position.x, showQ.g.position.y + 2.5 + Math.sin(t * 3) * .1, showQ.g.position.z);
@@ -922,7 +958,7 @@ function loop(now) {
 /* ---------- boot ---------- */
 async function boot() {
   await loadAssets(k => { $('#lbar').style.width = Math.round(k * 100) + '%'; });
-  heroUseModel(); ENEMIES.forEach(skinEnemy); upgradeNPCs(); upgradeVeg(); spawnGatherables();
+  heroUseModel(); ENEMIES.forEach(skinEnemy); upgradeNPCs(); addVillagers(); upgradeVeg(); spawnGatherables();
   $('#invClose').onclick = closeInventory; $('#cookClose').onclick = closeCooking; $('#cookGo').onclick = doCook;
   addInter({ x: VILLAGE.x - 4, z: VILLAGE.z + 9.5, y: VY + 1, r: 1.8, label: () => 'Cook', act: openCooking });
   CAMPS.forEach(c => addInter({ x: c.x, z: c.z, y: c.y + 1, r: 2.6, label: () => c.cleared || c.enemies.every(e => !e.alive) ? 'Cook' : null, act: openCooking }));
