@@ -1074,7 +1074,7 @@ const MODEL_FILES = {
 function loadAssets(onProgress) {
   const loader = new THREE.GLTFLoader(); const keys = Object.keys(MODEL_FILES); let done = 0;
   return Promise.all(keys.map(k => new Promise(res => {
-    loader.load('models/' + MODEL_FILES[k] + '.glb', g => { ASSET.gltf[k] = g; done++; onProgress && onProgress(done / keys.length); res(); },
+    loader.load('models/' + MODEL_FILES[k] + '.json', g => { ASSET.gltf[k] = g; done++; onProgress && onProgress(done / keys.length); res(); },
       undefined, err => { console.warn('model failed', k, err && err.message); done++; onProgress && onProgress(done / keys.length); res(); });
   }))).then(() => {
     if (ASSET.gltf.anims) ASSET.gltf.anims.animations.forEach(c => ASSET.clips[c.name] = c);
