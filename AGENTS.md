@@ -9,5 +9,5 @@ Goal: every day make Emberveil a bit better without ever breaking it.
 5. Keep save compatibility: the save key is `emberveil_save_v1`; only add fields, never rename or remove them.
 6. Run `bash tools/setup.sh && python3 tests/smoke.py`. Only publish when it passes with zero page errors and you have looked at the screenshots.
 7. Add an entry at the top of `PATCH_NOTES` in `src/50_game.js` (bump the version by 0.1, today's date, 1 to 3 short player-facing lines). It shows in Menu → System → Updates.
-8. Publish `index.html` to the artifact, then commit with a clear message and push to `main`.
+8. Publish to the artifact with publish_files in the default patch mode: send `index.html`, plus any file you changed in `models/` (self-contained glTF saved as `.json`, because the host does not serve `.glb`) or `music/` (`.mp3`). Unchanged files stay live. Then commit with a clear message and push to `main`.
 9. If something cannot be fixed safely, do not publish. Explain in the run summary.
