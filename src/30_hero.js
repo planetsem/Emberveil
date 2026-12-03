@@ -176,7 +176,7 @@ function hurtHero(q, sx, sz, opts = {}) {
   if (P.shield && front && !opts.unblockable) {
     const perfect = G.time0 - inp.shieldT < .22;
     if (perfect) { SFX.parry(); G.slow = .5; spawnBurst(P.pos.x + Math.sin(P.yaw), P.pos.y + 1.2, P.pos.z + Math.cos(P.yaw), 0xfff1b0, 18, 6, .12); toast('Perfect guard!'); return 'parry'; }
-    SFX.block(); useSta(8); P.vel.x += dx / dl * 5; P.vel.z += dz / dl * 5; spawnBurst(P.pos.x + Math.sin(P.yaw) * .6, P.pos.y + 1.1, P.pos.z + Math.cos(P.yaw) * .6, 0xffe08a, 8, 4, .08);
+    SFX.block(); hitSpark(P.pos.x + Math.sin(P.yaw) * .7, P.pos.y + 1.1, P.pos.z + Math.cos(P.yaw) * .7, 0xffe08a, 1.4); useSta(8); P.vel.x += dx / dl * 5; P.vel.z += dz / dl * 5; spawnBurst(P.pos.x + Math.sin(P.yaw) * .6, P.pos.y + 1.1, P.pos.z + Math.cos(P.yaw) * .6, 0xffe08a, 8, 4, .08);
     return 'block';
   }
   P.hp = Math.max(0, P.hp - q); P.iframe = .9; P.hurtT = .35; P.atk = 0; P.charge = 0; P.gliding = false;
@@ -208,6 +208,7 @@ function aimEnd(shoot = true) {
 const _v = new V3(), _tip = new V3(), _base = new V3();
 const GRAV = 30;
 function updateHero(dt) {
+  if (P.dead && HV.on) { heroAnimModel(dt, 0, false); hero.position.copy(P.pos); return; }
   if (P.dead) { setBase(); POSE.hipsY = .25; POSE.rootX = -1.5; POSE.torsoX = .2; applyPose(dt, 5); hero.position.copy(P.pos); return; }
   P.iframe -= dt; P.hurtT -= dt; P.drawT -= dt; P.staDelay -= dt; P.coyote -= dt;
   if (P.drawn && P.drawT < 0 && !P.lock && !P.shield && P.atk === 0) equip(false);
@@ -313,14 +314,16 @@ function updateHero(dt) {
   hero.position.copy(P.pos); hero.rotation.y = P.yaw;
   animateHero(dt, mlen, sprint);
   // trail
-  J.blade.getWorldPosition(_base); _tip.set(0, .5, 0); J.blade.localToWorld(_tip); _base.set(0, -.35, 0); J.blade.localToWorld(_base);
+  if (HV.on) heroSwordPoints(_base, _tip); else { J.blade.getWorldPosition(_base); _tip.set(0, .5, 0); J.blade.localToWorld(_tip); _base.set(0, -.35, 0); J.blade.localToWorld(_base); }
   swordTrail.push(_base, _tip, (P.atk > 0 && P.atkT < ATK[P.atk - 1].act[1] + .06) || P.spin > 0);
   HMAT.steel.emissiveIntensity = P.charge > .45 ? .8 + Math.sin(G.time0 * 30) * .3 : P.charge > 0 ? .3 : 0;
   // footsteps
-  if (P.onGround && mlen > .2 && P.atk === 0) { P.stepT -= dt * (sprint ? 1.6 : 1); if (P.stepT < 0) { SFX.step(); P.stepT = .32; } }
+  if (P.onGround && mlen > .2 && P.atk === 0) { P.stepT -= dt * (sprint ? 1.6 : 1); if (P.stepT < 0) { SFX.step(); P.stepT = .32; const wet = getFloor(P.pos.x, P.pos.z) < SEA + .25; if (wet) { SFX.splash(); spawnBurst(P.pos.x, SEA + .05, P.pos.z, 0xd8f0ff, 6, 2.5, .07); } else if (sprint || typeAt(P.pos.x, P.pos.z) === 1 || typeAt(P.pos.x, P.pos.z) === 2) spawnBurst(P.pos.x - Math.sin(P.yaw) * .3, P.pos.y + .1, P.pos.z - Math.cos(P.yaw) * .3, typeAt(P.pos.x, P.pos.z) === 2 ? 0xe8d8a8 : 0xc8b490, sprint ? 3 : 2, 1.2, .14, { grav: -.5, lifeK: 1.3 }); } }
+  if (P.roll > .3 && Math.random() < .5) spawnBurst(P.pos.x, P.pos.y + .1, P.pos.z, 0xc8b490, 1, 1.5, .16, { grav: -.3 });
+  if (spinRingT > 0) { spinRingT -= dt; const k = 1 - spinRingT / .35; spinRing.position.set(P.pos.x, P.pos.y + .3, P.pos.z); spinRing.scale.setScalar(.5 + k * 3.6); spinRing.material.opacity = 1 - k; if (spinRingT <= 0) spinRing.visible = false; }
 }
 function drown() { SFX.splash(); hurtHero(4, P.pos.x, P.pos.z, { unblockable: true, kb: .1 }); if (!P.dead) { P.pos.copy(P.lastSafe); P.vel.set(0, 0, 0); P.sta = P.maxSta; P.exhausted = false; P.swim = false; toast('Swept back to shore'); } }
-function spinAttack() { useSta(22); P.spin = .5; P.atkId++; SFX.spin(); P.iframe = .2; }
+function spinAttack() { useSta(22); P.spin = .5; P.atkId++; SFX.spin(); P.iframe = .2; spinFx(); }
 const hitStamp = new Map();
 function swordHits(a) {
   const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
@@ -352,15 +355,16 @@ function updateLadder(dt) {
   if (k < .92) { P.pos.set(t.x, lerp(t.y0 + .3, t.top - 1, k / .92), t.z + 3.75); P.yaw = Math.PI; }
   else { const kk = (k - .92) / .08; P.pos.set(t.x, lerp(t.top - 1, t.top, kk), t.z + lerp(3.75, 2.2, kk)); }
   hero.position.copy(P.pos); hero.rotation.y = P.yaw;
-  setBase(); const w = L.k * 22;
+  if (HV.on) heroAnimModel(dt, 0, false); else { setBase(); const w = L.k * 22;
   POSE.armRX = -2.6 + Math.sin(w) * .35; POSE.armLX = -2.6 - Math.sin(w) * .35; POSE.armRZ = -.15; POSE.armLZ = .15; POSE.foreRX = -.5; POSE.foreLX = -.5;
   POSE.legRX = -.6 + Math.sin(w) * .5; POSE.legLX = -.6 - Math.sin(w) * .5; POSE.shinRX = .9; POSE.shinLX = .9; POSE.torsoX = .12;
-  applyPose(dt);
+  applyPose(dt); }
   if (k >= 1) { P.state = 'ground'; P.onGround = true; P.vel.set(0, 0, 0); P.pos.y = t.top; P.fallStart = t.top; if (t.onTop) t.onTop(); }
 }
 
 /* ---------- animation ---------- */
 function animateHero(dt, mlen, sprint) {
+  if (HV.on) return heroAnimModel(dt, mlen, sprint);
   setBase();
   const hs = Math.hypot(P.vel.x, P.vel.z);
   J.glider.visible = P.gliding;

@@ -1,7 +1,7 @@
 """Headless smoke test for Emberveil.
 Run: bash tools/setup.sh && python3 tests/smoke.py [chrome-path] [--quick]
 Fails (exit 1) on any page error. Screenshots go to tests/out/."""
-import asyncio, sys, pathlib, time
+import asyncio, sys, pathlib, time, threading, http.server, functools, socketserver
 from playwright.async_api import async_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 THREE = ROOT / '.cache/three/package'
@@ -9,6 +9,12 @@ OUT = ROOT / 'tests/out'; OUT.mkdir(parents=True, exist_ok=True)
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 CHROME = args[0] if args else None
 QUICK = '--quick' in sys.argv
+class Q(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+httpd = socketserver.ThreadingTCPServer(('127.0.0.1', 0), functools.partial(Q, directory=str(ROOT)))
+PORT = httpd.server_address[1]
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+BASE = f'http://127.0.0.1:{PORT}'
 
 async def run(W, H, tag):
     async with async_playwright() as p:
@@ -19,16 +25,17 @@ async def run(W, H, tag):
         ctx = await b.new_context(viewport={'width': W, 'height': H}, has_touch=mobile, is_mobile=mobile)
         pg = await ctx.new_page(); errs = []
         pg.on('pageerror', lambda e: errs.append('PAGEERR ' + str(e)))
-        pg.on('console', lambda m: errs.append('CONSOLE ' + m.text) if m.type == 'error' and 'ERR_FAILED' not in m.text and 'fonts.g' not in m.text else None)
+        pg.on('console', lambda m: errs.append('CONSOLE ' + m.text) if m.type == 'error' and 'ERR_FAILED' not in m.text and 'fonts.g' not in m.text and 'status of 404' not in m.text else None)
+        pg.on('response', lambda r: errs.append('404 ' + r.url) if r.status == 404 and '/music/' not in r.url else None)
         async def route(r):
             u = r.request.url
             if 'three.min.js' in u: await r.fulfill(path=str(THREE / 'build/three.min.js'), content_type='application/javascript')
             elif 'examples/js/' in u: await r.fulfill(path=str(THREE / 'examples/js' / u.split('examples/js/')[1]), content_type='application/javascript')
-            elif u.startswith('file://'): await r.continue_()
+            elif u.startswith(BASE): await r.continue_()
             else: await r.abort()
         await pg.route('**/*', route)
         t0 = time.time()
-        await pg.goto((ROOT / 'index.html').as_uri())
+        await pg.goto(BASE + '/index.html')
         await pg.wait_for_selector('#title:not(.hidden)', timeout=120000)
         print(tag, 'loaded in', round(time.time() - t0, 1), 's')
         await pg.wait_for_timeout(1500); await pg.screenshot(path=str(OUT / f'{tag}_1_title.png'))

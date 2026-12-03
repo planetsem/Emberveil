@@ -17,6 +17,8 @@ An original open-world action-adventure for the browser, inspired by classic Zel
 - `src/` — the source, split into parts (`00_head.html` markup + CSS, then JS: core, world, hero, enemies, game)
 - `tools/build.sh` — concatenates `src/` into the playable single file `index.html` and syntax-checks it
 - `index.html` — the built game (commit it after every build)
+- `models/` — rigged characters, animations and items from KayKit (CC0, by Kay Lousberg), repacked to stay small
+- `music/` — soundtrack (mp3), one track per area plus combat and boss
 - `tests/smoke.py` — headless Playwright test (desktop + phone), fails on any page error, saves screenshots to `tests/out/`
 
 ## Develop

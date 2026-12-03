@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '0.2', d: '2026-12-03', n: ['New animated hero, villagers and skeleton enemies with real weapons and shields', 'Hit sparks, dust, falling leaves, fireflies at night and rain showers with sound', 'Tab or I opens the inventory; birdsong by day and crickets at night'] },
   { v: '0.1', d: '2026-12-03', n: ['First release: open world, sword, shield and bow combat, four shrine trials, watchtowers, the Hollow Warden'] },
 ];
 const G = {
@@ -107,6 +108,16 @@ const NPCS = {};
 function placeNPC(id, o, spot) { const n = makeNPC(o); n.g.position.set(spot.x, groundH(spot.x, spot.z), spot.z); n.g.rotation.y = spot.yaw; n.baseYaw = spot.yaw; scene.add(n.g); addCol(spot.x, spot.z, .5); NPCS[id] = n; return n; }
 placeNPC('maren', { robe: 0x6d5a7a, hair: 0xe8e4dc, bun: 1, staff: 1, skin: 0xe0b48c }, NPCSPOTS.maren);
 placeNPC('pip', { robe: 0xd9893a, wide: 1.25, cap: 0x6b4329, stache: 1, hair: 0x6b4329, belt: 0x3a2a20 }, NPCSPOTS.pip);
+placeNPC('guard', { robe: 0x8a8f98, cap: 0x6a6f78, skin: 0xe9bf98 }, { x: VILLAGE.x + 7, z: VILLAGE.z - 48, yaw: Math.PI });
+function upgradeNPCs() {
+  if (!ASSET.ready) return;
+  for (const [id, key, s, idle] of [['maren', 'elder', .78, 'Idle'], ['pip', 'merchant', .84, 'Idle'], ['guard', 'knight', .9, '2H_Melee_Idle']]) {
+    const n = NPCS[id]; if (!n) continue; const m = cloneModel(key); if (!m) continue;
+    n.g.children.forEach(c => c.visible = false); m.scale.setScalar(s); n.g.add(m); toonify(m);
+    if (id === 'guard') hideParts(m, ['Knight_Cape']);
+    n.anim = new Animator(m, ASSET.clips); n.anim.play(idle, { at: Math.random() * 2 }); n.headBone = findBone(m, 'head'); n.model = m;
+  }
+}
 const questMark = new THREE.Sprite(alertMat); questMark.scale.set(.8, .8, 1); scene.add(questMark);
 
 /* ---------- chests ---------- */
@@ -128,7 +139,7 @@ function addChest(id, x, z, y, content, o = {}) {
   return c;
 }
 async function openChest(c) {
-  if (c.opened) return; c.opened = true; G.chests[c.id] = 1; G.stats.chests++;
+  if (c.opened) return; c.opened = true; G.chests[c.id] = 1; G.stats.chests++; heroOneShot('Interact', 1);
   SFX.open(); let t = 0; const an = () => { t += .05; c.lid.rotation.x = -Math.min(1.9, t * 3); if (t < .7) requestAnimationFrame(an); }; an();
   spawnBurst(c.x, c.y + 1, c.z, 0xffe7a0, 18, 4, .08, { grav: -1 });
   await wait(450); const k = c.content;
@@ -157,7 +168,7 @@ const LANTERNS = [];
     const lan = new THREE.Group(); lan.position.set(.42, 1.32, 0); g.add(lan);
     M(new THREE.CylinderGeometry(.16, .2, .36, 6), glowMat(0xffc86a), 0, 0, 0, lan); M(new THREE.ConeGeometry(.22, .16, 6), TOON(0x3a2a20), 0, .25, 0, lan); M(new THREE.CylinderGeometry(.2, .2, .05, 6), TOON(0x3a2a20), 0, -.2, 0, lan);
     scene.add(g); PROPS.push(g); const L = { id, x: best.x, z: best.z, y: best.h, g, lan, got: !!G.lanterns[id] }; g.visible = !L.got; g.userData.gone = L.got; LANTERNS.push(L);
-    addInter({ x: best.x + .4, z: best.z, y: best.h + 1, r: 2.4, label: () => L.got ? null : 'Take lantern', act: () => { L.got = true; G.lanterns[id] = 1; g.visible = false; g.userData.gone = true; SFX.chest(); spawnBurst(L.x, L.y + 1.3, L.z, 0xffd27a, 20, 3, .08, { grav: -2 }); const n = lanternCount(); toast(`Festival lantern ${n}/15`); if (n === 1 && !G.quest.lant) toast('Elder Maren might like to hear about these'); saveGame(); } });
+    addInter({ x: best.x + .4, z: best.z, y: best.h + 1, r: 2.4, label: () => L.got ? null : 'Take lantern', act: () => { L.got = true; G.lanterns[id] = 1; g.visible = false; g.userData.gone = true; heroOneShot('PickUp', .9); SFX.chest(); spawnBurst(L.x, L.y + 1.3, L.z, 0xffd27a, 20, 3, .08, { grav: -2 }); const n = lanternCount(); toast(`Festival lantern ${n}/15`); if (n === 1 && !G.quest.lant) toast('Elder Maren might like to hear about these'); saveGame(); } });
   }
 })();
 const lanternCount = () => Object.keys(G.lanterns).length;
@@ -363,6 +374,7 @@ const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 
 /* ---------- NPC talk ---------- */
 addInter({ x: NPCSPOTS.maren.x, z: NPCSPOTS.maren.z, y: VY + 1, r: 3, label: () => 'Talk to Elder Maren', act: talkMaren });
 addInter({ x: NPCSPOTS.pip.x, z: NPCSPOTS.pip.z, y: VY + 1, r: 3, label: () => 'Talk to Pip', act: talkPip });
+addInter({ x: VILLAGE.x + 7, z: VILLAGE.z - 48, y: groundH(VILLAGE.x + 7, VILLAGE.z - 48) + 1, r: 3, label: () => 'Talk to Captain Orrin', act: () => say('Captain Orrin', G.bossDone ? ['The skeletons have gone quiet since the Spire lit up again. Whatever you did, thank you.'] : isNight() ? ['Stay close to the lanterns after dark. The wisps don\'t like the light.', 'Out in the wilds they come for anyone alone.'] : ['Halt! ...Oh, it\'s you. Good to see you on your feet.', 'Skeleton warbands roam closer every week. If you head out, keep your shield up and <em>block just as they swing</em>. It throws them off balance.']) });
 addInter({ x: VILLAGE.x - 4, z: VILLAGE.z + 12, y: VY + 1, r: 2.6, label: () => 'Rest at the hearthstone', act: () => { P.hp = P.maxHp; P.sta = P.maxSta; G.checkpoint = 'village'; SFX.heart(); toast('Health restored · checkpoint set'); saveGame(); } });
 async function talkMaren() {
   const q = G.quest;
@@ -401,7 +413,7 @@ async function talkPip() {
   const q = G.quest;
   if (!q.pipMet) { q.pipMet = 1; await say('Pip', ['Welcome to <em>Pip\'s Provisions</em>! Arrows, tonics, the finest goods in Meadowrest.', '...Also the only goods in Meadowrest. Times are hard.']); }
   if (q.pip === 0) {
-    const k = await say('Pip', ['Say, you look handy with a blade. Those horned grubbers raided my cart and ran off with my <em>satchel</em>.', 'They camp in Thornwood, just north of the old watchtower. Get it back and I\'ll pay you well.'], ['I\'ll get it back', 'Maybe later']);
+    const k = await say('Pip', ['Say, you look handy with a blade. A band of rattling skeletons raided my cart and ran off with my <em>satchel</em>.', 'They camp in Thornwood, just north of the old watchtower. Get it back and I\'ll pay you well.'], ['I\'ll get it back', 'Maybe later']);
     if (k === 0) { q.pip = G.satchel ? 2 : 1; toast('New quest: Pip\'s Satchel'); saveGame(); }
   }
   if (q.pip === 2 && G.satchel) {
@@ -433,7 +445,7 @@ function objective() {
   }
   if (q.main === 2) return { title: 'The Ember Spire', text: 'Defeat the Hollow Warden', x: ARENA.x, z: ARENA.z };
   if (q.main === 3) return { title: 'Homecoming', text: 'Return to Elder Maren', x: NPCSPOTS.maren.x, z: NPCSPOTS.maren.z };
-  if (q.pip === 1) return { title: 'Pip\'s Satchel', text: 'Raid the grubber camp in Thornwood', x: CAMPS[2].x, z: CAMPS[2].z };
+  if (q.pip === 1) return { title: 'Pip\'s Satchel', text: 'Raid the skeleton camp in Thornwood', x: CAMPS[2].x, z: CAMPS[2].z };
   if (q.pip === 2) return { title: 'Pip\'s Satchel', text: 'Return the satchel to Pip', x: NPCSPOTS.pip.x, z: NPCSPOTS.pip.z };
   return { title: 'Free roam', text: `Lanterns ${lanternCount()}/15 · chests ${Object.keys(G.chests).length}/${CHESTS.length}` };
 }
@@ -506,7 +518,7 @@ function updateWorld(dt) {
   TOWERS.forEach(tw => { tw.crystal.rotation.y += dt * .8; tw.crystal.position.y = tw.top + 2.4 + Math.sin(t * 1.5 + tw.x) * .12; });
   LANTERNS.forEach(L => { if (!L.got) L.lan.rotation.z = Math.sin(t * 1.4 + L.x) * .12; });
   CAMPS.forEach(c => { if (!c.fire) return; c.fire.scale.set(1 + Math.sin(t * 13 + c.x) * .12, 1 + Math.sin(t * 17 + c.z) * .2, 1 + Math.cos(t * 11) * .12); if (Math.random() < dt * 8 && Math.hypot(P.pos.x - c.x, P.pos.z - c.z) < 60) PART.spawn({ x: c.x + rand(-.3, .3), y: c.y + 1, z: c.z + rand(-.3, .3), vx: rand(-.3, .3), vy: rand(1.5, 3), vz: rand(-.3, .3), life: rand(.5, 1), size: .07, col: 0xffb050, grav: 0 }); });
-  for (const id in NPCS) { const n = NPCS[id]; const d = Math.hypot(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z); const want = d < 8 ? angDiff(n.g.rotation.y, Math.atan2(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z)) : 0; n.head.rotation.y = lerp(n.head.rotation.y, clamp(want, -1, 1), 1 - Math.exp(-4 * dt)); n.g.children[0].scale.y = 1 + Math.sin(t * 2 + n.g.position.x) * .015; }
+  for (const id in NPCS) { const n = NPCS[id]; const d = Math.hypot(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z); const want = d < 8 ? angDiff(n.g.rotation.y, Math.atan2(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z)) : 0; n.look = lerp(n.look || 0, clamp(want, -1, 1), 1 - Math.exp(-4 * dt)); if (n.anim) { if (d < 90) n.anim.update(dt); if (n.headBone) n.headBone.rotation.y += n.look * .8; } else { n.head.rotation.y = n.look; n.g.children[0].scale.y = 1 + Math.sin(t * 2 + n.g.position.x) * .015; } }
   const showQ = G.quest.main === 0 || G.quest.main === 3 ? NPCS.maren : (G.quest.pip === 2 ? NPCS.pip : null);
   questMark.visible = !!showQ; if (showQ) questMark.position.set(showQ.g.position.x, showQ.g.position.y + 2.5 + Math.sin(t * 3) * .1, showQ.g.position.z);
   updateBlock(dt);
@@ -543,16 +555,17 @@ function updateSky(dt) {
   const top = _c.copy(SKYC.nTop).lerp(SKYC.dayTop, dayK).lerp(SKYC.setTop, dusk * .55);
   const hor = _c2.copy(SKYC.nHor).lerp(SKYC.dayHor, dayK).lerp(SKYC.setHor, dusk * .75);
   if (G.warm) { top.offsetHSL(0, .05, 0); hor.lerp(C(0xffe6c8), .12 * dayK); }
+  const wr = typeof WX !== 'undefined' ? WX.rain : 0; if (wr > .01) { const gr = C(0x8d969e); top.lerp(gr.clone().multiplyScalar(dayK * .8 + .2), wr * .7); hor.lerp(gr.clone().multiplyScalar(dayK * .9 + .15), wr * .65); }
   skyU.top.value.copy(top); skyU.hor.value.copy(hor); skyU.sunDir.value.copy(_sd); skyU.moonDir.value.copy(_md);
   skyU.sunCol.value.setRGB(1, .75 + dayK * .2, .45 + dayK * .4).multiplyScalar(smooth(-.1, .05, el));
   scene.fog.color.copy(hor); renderer.setClearColor(hor);
   const ldir = dayK > .02 ? _sd : _md;
   sun.position.set(P.pos.x + ldir.x * 120, P.pos.y + ldir.y * 120, P.pos.z + ldir.z * 120); sun.target.position.copy(P.pos);
-  sun.intensity = dayK * .82 + (1 - dayK) * .26; sun.color.setRGB(1, .8 + dayK * .15 - dusk * .1, .65 + dayK * .3 - dusk * .2).lerp(C(0x9fb8ff), 1 - dayK);
-  hemi.intensity = .2 + dayK * .3; hemi.color.setRGB(.85 + .15 * dayK, .9 + .1 * dayK, 1); hemi.groundColor.setHex(dayK > .5 ? 0x6b7a4a : 0x2a3040);
+  sun.intensity = (dayK * .82 + (1 - dayK) * .34) * (1 - wr * .55); sun.color.setRGB(1, .8 + dayK * .15 - dusk * .1, .65 + dayK * .3 - dusk * .2).lerp(C(0x9fb8ff), 1 - dayK);
+  hemi.intensity = .3 + dayK * .2; hemi.color.setRGB(.85 + .15 * dayK, .9 + .1 * dayK, 1); hemi.groundColor.setHex(dayK > .5 ? 0x6b7a4a : 0x2a3040);
   amb.intensity = .06 + (1 - dayK) * .1; amb.color.setHex(dayK > .5 ? 0xffffff : 0x8aa0ff);
   stars.material.opacity = clamp(1 - dayK * 1.6, 0, 1) * .9;
-  scene.fog.near = isNight() ? 30 : 60; scene.fog.far = gfx.view * (isNight() ? .7 : 1);
+  scene.fog.near = (isNight() ? 30 : 60) * (1 - wr * .5); scene.fog.far = gfx.view * (isNight() ? .7 : 1) * (1 - wr * .45);
   if (bloomPass) { bloomPass.strength = .26 + (1 - dayK) * .3; bloomPass.threshold = .9 - (1 - dayK) * .25; }
   if (gradePass) { gradePass.uniforms.sat.value = 1.06 + G.warm * .06; gradePass.uniforms.warm.value = G.warm + dusk * .5; }
   sky.position.copy(camera.position); stars.position.copy(camera.position);
@@ -672,7 +685,7 @@ function renderMenu() {
     const q = G.quest, o = objective(), cards = [];
     const mainSteps = [['Speak with Elder Maren', q.main > 0], ['Gather the four Ember Shards (' + G.shards + '/4)', G.shards >= 4], ['Defeat the Hollow Warden', G.bossDone], ['Return to Elder Maren', q.main >= 4]];
     cards.push(`<div class="qcard ${q.main >= 4 ? 'done' : ''}"><h3>The Fading Ember</h3><p>The Ember that keeps the wilds alive is fading. Something hollow has taken the Spire.</p><ul>${mainSteps.map(([t, d]) => `<li class="${d ? 'ok' : ''}">${t}</li>`).join('')}</ul></div>`);
-    if (q.pip) cards.push(`<div class="qcard ${q.pip >= 3 ? 'done' : ''}"><h3>Pip's Satchel</h3><p>Grubbers stole Pip's satchel and took it to their camp in Thornwood.</p><ul><li class="${q.pip >= 2 ? 'ok' : ''}">Find the satchel</li><li class="${q.pip >= 3 ? 'ok' : ''}">Return it to Pip</li></ul></div>`);
+    if (q.pip) cards.push(`<div class="qcard ${q.pip >= 3 ? 'done' : ''}"><h3>Pip's Satchel</h3><p>Skeletons stole Pip's satchel and took it to their camp in Thornwood.</p><ul><li class="${q.pip >= 2 ? 'ok' : ''}">Find the satchel</li><li class="${q.pip >= 3 ? 'ok' : ''}">Return it to Pip</li></ul></div>`);
     if (q.lant) cards.push(`<div class="qcard ${lanternCount() >= 15 && G.rewards.l15 ? 'done' : ''}"><h3>Festival Lanterns</h3><p>Old festival lanterns are scattered across the wilds, often on high ground. Maren rewards you at 5, 10 and 15.</p><ul><li class="${lanternCount() >= 15 ? 'ok' : ''}">Lanterns found: ${lanternCount()}/15</li></ul></div>`);
     cards.push(`<div class="qcard"><h3>Shrines</h3><ul>${SHRINES.map(s => `<li class="${G.shrines[s.id] ? 'ok' : ''}">${G.known[s.id] ? s.name + ' · ' + regionAt(s.x, s.z).name : 'Undiscovered shrine'}</li>`).join('')}</ul></div>`);
     B.innerHTML = cards.join('');
@@ -693,7 +706,7 @@ function renderMenu() {
   } else if (menuTab === 'settings') renderSettings(B);
   else if (menuTab === 'controls') {
     const rows = isTouch ? [['Move', 'Left stick'], ['Camera', 'Drag the right side'], ['Attack', 'Sword button (hold to charge)'], ['Jump / glide', 'Jump, again in mid-air'], ['Roll', 'Roll'], ['Shield', 'Hold shield'], ['Bow', 'Bow to aim, tap again to fire'], ['Lock on', 'Lock'], ['Interact', 'Use button']] :
-      [['Move', 'W A S D'], ['Camera', 'Mouse (click the game first)'], ['Sprint', 'Shift'], ['Jump / glide', 'Space, again in mid-air'], ['Attack', 'Left click or J'], ['Spin attack', 'Hold attack, release'], ['Shield / parry', 'Right click or K'], ['Roll', 'F or L'], ['Aim bow', 'Hold R, release to fire'], ['Lock on', 'Q or Tab'], ['Interact / talk', 'E'], ['Red Tonic', '1'], ['Map', 'M'], ['Menu', 'Esc or P'], ['Zoom', 'Mouse wheel'], ['Camera (keys)', 'Arrow keys']];
+      [['Move', 'W A S D'], ['Camera', 'Mouse (click the game first)'], ['Sprint', 'Shift'], ['Jump / glide', 'Space, again in mid-air'], ['Attack', 'Left click or J'], ['Spin attack', 'Hold attack, release'], ['Shield / parry', 'Right click or K'], ['Roll', 'F or L'], ['Aim bow', 'Hold R, release to fire'], ['Lock on', 'Q'], ['Inventory', 'Tab or I'], ['Interact / talk', 'E'], ['Red Tonic', '1'], ['Map', 'M'], ['Menu', 'Esc or P'], ['Zoom', 'Mouse wheel'], ['Camera (keys)', 'Arrow keys']];
     B.innerHTML = `<div class="ctl">${rows.map(([a, b]) => `<div><span>${a}</span><span class="kb">${b}</span></div>`).join('')}</div><p style="margin-top:16px;opacity:.75;line-height:1.5">Tip: climbing steep slopes, gliding and sprinting all use stamina. When the wheel turns red you are exhausted and must rest until it refills.</p>`;
   } else if (menuTab === 'system') {
     B.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;max-width:320px;margin:20px auto"><button class="mbtn main" id="sysResume">Resume</button><button class="mbtn" id="sysSave">Save game</button><button class="mbtn" id="sysTitle">Save and return to title</button></div><div class="sh" style="text-align:center">Updates</div>${PATCH_NOTES.map(p => `<div class="qcard" style="max-width:560px;margin:10px auto"><h3>Version ${p.v} <small style="font:500 14px Alegreya Sans;color:#efe6cf;opacity:.6">${p.d}</small></h3><ul>${p.n.map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('')}`;
@@ -753,6 +766,7 @@ onAction('key', (code, down, e) => {
   if (!G.started) return;
   if (down && (G.dialog)) { if (['KeyE', 'Space', 'Enter'].includes(code)) { if (GETRES) GETRES(); else if (DLG && !(DLG.opts && DLG.i === DLG.lines.length - 1 && !DLG.typing)) dlgNext(); } if (DLG && DLG.opts && /^Digit[1-4]$/.test(code) && DLG.i === DLG.lines.length - 1 && !DLG.typing) { const k = +code.slice(5) - 1; if (k < DLG.opts.length) closeDlg(k); } return; }
   if (down && (code === 'Escape' || code === 'KeyP')) { if (G.paused && !$('#menu').classList.contains('hidden')) closeMenu(); else if (!G.paused) openMenu(); return; }
+  if (down && (code === 'Tab' || code === 'KeyI')) { if (G.paused && menuTab === 'inv' && !$('#menu').classList.contains('hidden')) closeMenu(); else if (!G.paused) openMenu('inv'); return; }
   if (down && code === 'KeyM') { if (G.paused && menuTab === 'map' && !$('#menu').classList.contains('hidden')) closeMenu(); else if (!G.paused) openMenu('map'); return; }
   if (G.paused) return;
   if (code === 'KeyR') { down ? aimStart() : aimEnd(true); return; }
@@ -762,7 +776,7 @@ onAction('key', (code, down, e) => {
   if (code === 'Space') doJump();
   else if (code === 'KeyF' || code === 'KeyL') doRoll();
   else if (code === 'KeyE') interact();
-  else if (code === 'KeyQ' || code === 'Tab') toggleLock();
+  else if (code === 'KeyQ') toggleLock();
   else if (code === 'Digit1' || code === 'KeyH') drinkPotion();
 });
 onAction('mouse', (btn, down, e) => {
@@ -864,15 +878,18 @@ function loop(now) {
   grassU.uTime.value = G.time0; waterU.uTime.value = G.time0;
   if (G.started) rebuildGrass();
   if (G.started || G.cine) updateCamera(rdt);
-  updateSky(dt);
+  const dayK = updateSky(dt);
+  updateSparks(rdt); if (G.started) { updateAmbientFx(dt, dayK); updateWeather(dt); updateAmbience(rdt, dayK); }
   updateHUD(rdt);
   const combat = G.started && ENEMIES.some(e => e.alive && ['chase', 'windup', 'attack'].includes(e.state) && Math.hypot(e.x - P.pos.x, e.z - P.pos.z) < 30) || !!BOSS && BOSS.alive;
-  musicTick(rdt, combat, isNight());
+  if (!updateMusic(rdt, combat)) musicTick(rdt, combat, isNight());
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 
 /* ---------- boot ---------- */
-function boot() {
+async function boot() {
+  await loadAssets(k => { $('#lbar').style.width = Math.round(k * 100) + '%'; });
+  heroUseModel(); ENEMIES.forEach(skinEnemy); upgradeNPCs();
   applyGfx(); rebuildGrass(true);
   if (!store.get(SAVE, null)) G.clock = 17.2; else { const d = store.get(SAVE, null); G.clock = d.clock || 17; }
   $('#lbar').style.width = '100%';

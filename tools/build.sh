@@ -2,7 +2,7 @@
 # Concatenates src/ into the single-file game index.html
 set -e
 cd "$(dirname "$0")/.."
-cat src/00_head.html src/10_core.js src/20_world.js src/30_hero.js src/40_enemies.js src/50_game.js src/99_tail.html > index.html
+cat src/00_head.html src/10_core.js src/20_world.js src/25_assets.js src/30_hero.js src/35_heromodel.js src/40_enemies.js src/45_fx.js src/50_game.js src/99_tail.html > index.html
 # syntax check of the script part
 python3 - <<'P'
 import re,subprocess,sys

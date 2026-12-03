@@ -9,6 +9,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Alegreya+SC:wght@500;700;800&family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/FXAAShader.js"></script>
@@ -240,5 +242,5 @@ body.touch #prompt kbd{display:none}
 <div id="over" class="screen hidden"><h1>You have fallen</h1><p>The wilds are cruel, but the Ember remembers you.</p><button class="mbtn main" id="revive">Rise again</button></div>
 <div id="win" class="screen hidden"><h1>The Ember Burns Again</h1><p>The Hollow Warden is gone, and warmth floods back into the wilds. Elder Maren will want to hear of this.</p><div class="stats" id="wstats"></div><button class="mbtn main" id="wcont">Keep exploring</button></div>
 <div id="fade"></div>
-<div id="loading"><div>Emberveil<div class="bar"><i id="lbar"></i></div></div></div>
+<div id="loading"><div>Emberveil<div class="bar"><i id="lbar"></i></div><div id="lmsg" style="font:500 13px 'Alegreya Sans';letter-spacing:.05em;opacity:.6;margin-top:10px;text-align:center">Loading the wilds…</div></div></div>
 <script>

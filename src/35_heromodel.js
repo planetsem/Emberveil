@@ -1,0 +1,65 @@
+/* =========================================================
+   HERO MODEL: rigged character, weapons, animation state machine
+   (falls back to the procedural hero if models fail to load)
+   ========================================================= */
+const HV = { on: false, anim: null, model: null, tilt: null, sword: null, shield: null, bow: null, quiver: null, tipL: new V3(0, .9, 0), baseL: new V3(0, .25, 0), swordMats: [], hurtN: 0, lastHurt: 0 };
+function measureTip(obj) {
+  const b = new THREE.Box3().setFromObject(obj), s = new V3(); b.getSize(s);
+  const ax = s.x > s.y && s.x > s.z ? 'x' : s.y > s.z ? 'y' : 'z';
+  const far = Math.abs(b.max[ax]) > Math.abs(b.min[ax]) ? b.max[ax] : b.min[ax];
+  HV.tipL.set(0, 0, 0); HV.tipL[ax] = far * .97; HV.baseL.set(0, 0, 0); HV.baseL[ax] = far * .3;
+}
+function heroUseModel() {
+  if (!ASSET.ready || HV.on) return;
+  const m = cloneModel('hero'); if (!m) return;
+  J.hips.visible = false;
+  HV.tilt = new THREE.Group(); J.root.add(HV.tilt);
+  m.scale.setScalar(.8); HV.tilt.add(m); HV.model = m;
+  toonify(m);
+  HV.anim = new Animator(m, ASSET.clips);
+  const hr = findBone(m, 'handslot.r'), hl = findBone(m, 'handslot.l'), chest = findBone(m, 'chest');
+  HV.sword = itemModel('sword'); measureTip(HV.sword); if (hr) hr.add(HV.sword);
+  HV.sword.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(0xff7a2a); o.material.emissiveIntensity = 0; HV.swordMats.push(o.material); } });
+  HV.shield = itemModel('shield'); if (hl) hl.add(HV.shield);
+  HV.bow = J.bow.clone(); HV.bow.position.set(0, 0, 0); HV.bow.rotation.set(0, 0, 0); HV.bow.scale.setScalar(1.25); HV.bow.visible = false; if (hl) hl.add(HV.bow);
+  HV.quiver = itemModel('quiver'); if (chest) { chest.add(HV.quiver); HV.quiver.position.set(.25, .1, -.45); HV.quiver.rotation.set(.2, 0, -.5); }
+  m.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  HV.on = true;
+  HV.anim.play('Idle');
+}
+const HCLIP = { atk: ['1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', '1H_Melee_Attack_Chop'] };
+function heroAnimModel(dt, mlen, sprint) {
+  const A = HV.anim, hs = Math.hypot(P.vel.x, P.vel.z);
+  J.glider.visible = P.gliding;
+  let tilt = 0;
+  if (P.hurtT > .2 && G.time0 - HV.lastHurt > .4) { HV.lastHurt = G.time0; HV.hurtN++; }
+  if (P.dead) A.play('Death_A', { once: true, fade: .1 });
+  else if (P.state === 'ladder') { A.play('Walking_B', { ts: 1.4 }); tilt = .15; }
+  else if (P.swim) { A.play('Running_A', { ts: .45 + hs * .08 }); tilt = 1.05; }
+  else if (P.climb) { A.play('Walking_B', { ts: mlen > .1 ? 1.3 : .2 }); tilt = .45; }
+  else if (P.gliding) A.play('Jump_Idle', { ts: .4 });
+  else if (P.roll > 0) A.play('Dodge_Forward', { once: true, id: 'r' + P.atkId + Math.round(P.rollDir.x * 100), ts: A.dur('Dodge_Forward') / .5, fade: .06 });
+  else if (P.atk > 0) { const a = ATK[P.atk - 1], n = HCLIP.atk[P.atk - 1], d = A.dur(n); A.play(n, { once: true, id: P.atkId, ts: d * .78 / a.dur, at: d * .12, fade: .06 }); }
+  else if (P.spin > 0) A.play('2H_Melee_Attack_Spin', { once: true, id: 's' + P.atkId, ts: A.dur('2H_Melee_Attack_Spin') / .55, fade: .05 });
+  else if (P.charge > 0) A.play('2H_Melee_Idle', { fade: .12 });
+  else if (P.hurtT > 0) A.play('Hit_A', { once: true, id: 'h' + HV.hurtN, ts: 1.6, fade: .05 });
+  else if (P.aim) A.play('1H_Ranged_Aiming', { fade: .12 });
+  else if (P.shield) A.play('Blocking', { fade: .1 });
+  else if (!P.onGround) A.play(P.vel.y > 2 ? 'Jump_Start' : 'Jump_Idle', { once: P.vel.y > 2, fade: .12 });
+  else if (HV.oneShot && G.time0 < HV.oneShot.until) A.play(HV.oneShot.name, { once: true, id: HV.oneShot.id, fade: .1 });
+  else if (hs > 7.5) A.play('Running_B', { ts: hs / 8.5 });
+  else if (hs > 2.6) A.play('Running_A', { ts: Math.max(.7, hs / 5.6) });
+  else if (hs > .4) A.play('Walking_A', { ts: Math.max(.6, hs / 1.8) });
+  else A.play('Idle');
+  HV.tilt.rotation.x = lerp(HV.tilt.rotation.x, tilt, 1 - Math.exp(-8 * dt));
+  HV.tilt.position.y = P.swim ? .35 : 0;
+  HV.sword.visible = !P.aim; HV.bow.visible = P.aim;
+  if (HV.bow.visible) { HV.bow.rotation.set(Math.PI / 2, 0, 0); }
+  A.update(dt);
+  J.root.rotation.set(0, P.spin > 0 && false ? 0 : 0, 0);
+  const blink = P.iframe > 0 && P.hurtT > -.55 && P.roll <= 0 && P.spin <= 0 && !P.dead;
+  hero.visible = !blink || Math.floor(G.time0 * 18) % 2 === 0;
+  const ci = P.charge > .45 ? .9 + Math.sin(G.time0 * 30) * .3 : P.charge > 0 ? .35 : 0; HV.swordMats.forEach(m => m.emissiveIntensity = ci);
+}
+function heroOneShot(name, dur = .9) { if (!HV.on) return; HV.oneShot = { name, id: Math.random(), until: G.time0 + dur }; }
+function heroSwordPoints(base, tip) { HV.sword.updateWorldMatrix(true, false); base.copy(HV.baseL); HV.sword.localToWorld(base); tip.copy(HV.tipL); HV.sword.localToWorld(tip); }

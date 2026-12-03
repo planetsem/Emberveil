@@ -1,0 +1,108 @@
+/* =========================================================
+   ASSETS: rigged characters + items (KayKit, CC0), animation helpers
+   ========================================================= */
+const ASSET = { gltf: {}, clips: {}, skelClips: {}, ready: false };
+const MODEL_FILES = {
+  hero: 'hero', elder: 'elder', merchant: 'merchant', knight: 'knight',
+  sk_warrior: 'skel_warrior', sk_minion: 'skel_minion', sk_rogue: 'skel_rogue', sk_mage: 'skel_mage',
+  sword: 'i_sword', shield: 'i_shield', arrow: 'i_arrow', arrows: 'i_arrows', quiver: 'i_quiver', mug: 'i_mug',
+  s_blade: 'i_sblade', s_axe: 'i_saxe', s_crossbow: 'i_scrossbow', s_shield: 'i_sshield', s_shield_l: 'i_sshield_l', s_staff: 'i_sstaff',
+  anims: 'anims', anims_skel: 'anims_skel',
+};
+function loadAssets(onProgress) {
+  const loader = new THREE.GLTFLoader(); const keys = Object.keys(MODEL_FILES); let done = 0;
+  return Promise.all(keys.map(k => new Promise(res => {
+    loader.load('models/' + MODEL_FILES[k] + '.glb', g => { ASSET.gltf[k] = g; done++; onProgress && onProgress(done / keys.length); res(); },
+      undefined, err => { console.warn('model failed', k, err && err.message); done++; onProgress && onProgress(done / keys.length); res(); });
+  }))).then(() => {
+    if (ASSET.gltf.anims) ASSET.gltf.anims.animations.forEach(c => ASSET.clips[c.name] = c);
+    if (ASSET.gltf.anims_skel) ASSET.gltf.anims_skel.animations.forEach(c => ASSET.skelClips[c.name] = c);
+    ASSET.ready = !!(ASSET.gltf.hero && ASSET.gltf.anims);
+    if (ASSET.gltf.hero) recolorHero(ASSET.gltf.hero.scene);
+  });
+}
+
+/* skinned-aware ink outline */
+const outlineSkinMat = new THREE.ShaderMaterial({
+  uniforms: { th: { value: .022 } }, side: THREE.BackSide, skinning: true,
+  vertexShader: `#include <common>
+  #include <skinning_pars_vertex>
+  uniform float th;
+  void main(){
+    #include <skinbase_vertex>
+    #include <begin_vertex>
+    #include <beginnormal_vertex>
+    #include <skinnormal_vertex>
+    #include <skinning_vertex>
+    transformed += normalize(objectNormal) * th;
+    #include <project_vertex>
+  }`,
+  fragmentShader: 'void main(){gl_FragColor=vec4(.07,.055,.045,1.);}'
+});
+/* Converts a loaded scene's materials to cel-shading and adds outlines. Returns list of materials (for hit flashes). */
+function toonify(root, opts = {}) {
+  const mats = [], cache = new Map(), add = [];
+  root.traverse(o => {
+    if (!o.isMesh || o.material === outlineSkinMat || (o.material && o.material.type === 'ShaderMaterial')) return;
+    o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
+    const src = o.material; let m = cache.get(src);
+    if (!m) {
+      m = new THREE.MeshToonMaterial({ map: src.map || null, color: src.color ? src.color.clone() : 0xffffff, gradientMap: gradTex, skinning: !!o.isSkinnedMesh, emissive: 0xffffff, emissiveIntensity: 0, transparent: !!opts.transparent });
+      if (m.map) m.map.encoding = THREE.LinearEncoding;
+      if (opts.tint) m.color.multiply(new THREE.Color(opts.tint));
+      cache.set(src, m); mats.push(m);
+    }
+    o.material = m;
+    if (opts.outline !== false && gfx.shadows !== undefined) {
+      if (o.isSkinnedMesh) { const ol = new THREE.SkinnedMesh(o.geometry, outlineSkinMat); ol.bind(o.skeleton, o.bindMatrix); ol.frustumCulled = false; ol.raycast = () => {}; add.push([o.parent, ol]); }
+      else add.push([o, null]);
+    }
+  });
+  add.forEach(([p, ol]) => ol ? p.add(ol) : addOutline(p, opts.ol || .02));
+  return mats;
+}
+function cloneModel(key) { const g = ASSET.gltf[key]; if (!g) return null; return THREE.SkeletonUtils.clone(g.scene); }
+function findBone(root, name) { const n2 = THREE.PropertyBinding.sanitizeNodeName(name); let b = null; root.traverse(o => { if (!b && (o.name === name || o.name === n2)) b = o; }); return b; }
+function hideParts(root, names) { root.traverse(o => { if (o.isMesh && names.some(n => o.name.startsWith(n))) o.visible = false; }); }
+function itemModel(key, scale = 1) { const g = ASSET.gltf[key]; if (!g) return new THREE.Group(); const m = g.scene.clone(true); m.scale.setScalar(scale); toonify(m, { ol: .015 }); return m; }
+
+/* animator: crossfading state machine on top of AnimationMixer */
+class Animator {
+  constructor(root, lib) { this.mixer = new THREE.AnimationMixer(root); this.lib = lib; this.acts = {}; this.cur = null; this.key = null; }
+  act(name) {
+    if (this.acts[name]) return this.acts[name];
+    const clip = this.lib[name] || ASSET.clips[name] || ASSET.skelClips[name]; if (!clip) return null;
+    return this.acts[name] = this.mixer.clipAction(clip);
+  }
+  dur(name) { const a = this.act(name); return a ? a.getClip().duration : 1; }
+  play(name, o = {}) {
+    const key = name + '|' + (o.id ?? '');
+    const a = this.act(name); if (!a) return;
+    if (o.ts !== undefined) a.timeScale = o.ts;
+    if (this.key === key) return a;
+    a.reset(); a.enabled = true; a.setEffectiveWeight(1);
+    a.setLoop(o.once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = !!o.once;
+    if (o.at) a.time = o.at;
+    if (this.cur && this.cur !== a) a.crossFadeFrom(this.cur, o.fade ?? .18, false); else a.fadeIn(o.fade ?? .18);
+    a.play(); this.cur = a; this.key = key; return a;
+  }
+  update(dt) { this.mixer.update(dt); }
+}
+
+/* give the hero an original look: turn the green outfit teal/blue and the leather warmer */
+function recolorHero(scene) {
+  scene.traverse(o => {
+    if (!o.isMesh || !o.material || !o.material.map || o.material.map.__rc) return;
+    const tex = o.material.map, img = tex.image; if (!img || !img.width) return;
+    try {
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+      for (let i = 0; i < p.length; i += 4) {
+        const r = p[i], g = p[i + 1], b = p[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        if (g === mx && g - mn > 25 && g > r + 12) { const l = (r + g + b) / 3; p[i] = l * .45; p[i + 1] = l * .95 + 10; p[i + 2] = l * 1.25 + 20; }
+      }
+      x.putImageData(d, 0, 0);
+      const nt = new THREE.CanvasTexture(c); nt.flipY = tex.flipY; nt.encoding = tex.encoding; nt.wrapS = tex.wrapS; nt.wrapT = tex.wrapT; nt.__rc = true; o.material.map = nt; o.material.needsUpdate = true;
+    } catch (e) { /* tainted canvas etc: keep original */ }
+  });
+}
