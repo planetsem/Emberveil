@@ -1798,12 +1798,13 @@ function heroUseModel() {
   HV.sword = itemModel('sword'); measureTip(HV.sword); if (hr) hr.add(HV.sword);
   HV.sword.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(0xff7a2a); o.material.emissiveIntensity = 0; HV.swordMats.push(o.material); } });
   HV.shield = itemModel('shield'); if (hl) hl.add(HV.shield);
-  HV.bow = J.bow.clone(); HV.bow.position.set(0, 0, 0); HV.bow.rotation.set(0, 0, 0); HV.bow.scale.setScalar(1.25); HV.bow.visible = false; if (hl) hl.add(HV.bow);
-  HV.quiver = itemModel('quiver'); if (chest) { chest.add(HV.quiver); HV.quiver.position.set(.25, .1, -.45); HV.quiver.rotation.set(.2, 0, -.5); }
+  HV.bow = J.bow.clone(); HV.bow.position.set(0, 0, 0); HV.bow.rotation.set(0, 0, 0); HV.bow.scale.setScalar(1.15); HV.bow.visible = false; if (hr) hr.add(HV.bow);
+  HV.quiver = itemModel('quiver'); HV.chest = chest; if (chest) chest.add(HV.quiver);
   m.traverse(o => { if (o.isMesh) o.castShadow = true; });
   HV.on = true;
   HV.anim.play('Idle');
 }
+const _hvq1 = new THREE.Quaternion(), _hvq2 = new THREE.Quaternion(), _hvq3 = new THREE.Quaternion(), _hvv = new V3(), _hve = new THREE.Euler();
 const HCLIP = { atk: ['1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', '1H_Melee_Attack_Chop'] };
 function heroAnimModel(dt, mlen, sprint) {
   const A = HV.anim, hs = Math.hypot(P.vel.x, P.vel.z);
@@ -1832,8 +1833,11 @@ function heroAnimModel(dt, mlen, sprint) {
   if (HV.warpK) { if (HV.warpK > 0) { HV.warpS = Math.max(0, (HV.warpS ?? 1) - dt * 1.6); if (HV.warpS <= 0) HV.warpK = 0; } else { HV.warpS = Math.min(1, (HV.warpS ?? 0) + dt * 1.2); if (HV.warpS >= 1) HV.warpK = 0; } HV.tilt.scale.set(1 + (1 - (HV.warpS ?? 1)) * -.7, 1 + (1 - (HV.warpS ?? 1)) * 1.6, 1 + (1 - (HV.warpS ?? 1)) * -.7); HV.tilt.visible = (HV.warpS ?? 1) > .04; }
   HV.tilt.position.y = P.swim ? .35 : 0;
   HV.sword.visible = !P.aim; HV.bow.visible = P.aim;
-  if (HV.bow.visible) { HV.bow.rotation.set(Math.PI / 2, 0, 0); }
   A.update(dt);
+  // keep held/worn items aligned to the body, whatever the bone axes are
+  HV.tilt.updateMatrixWorld(true); HV.tilt.getWorldQuaternion(_hvq1);
+  if (HV.bow.visible && HV.bow.parent) { HV.bow.parent.getWorldQuaternion(_hvq2); HV.bow.quaternion.copy(_hvq2.invert().multiply(_hvq1)); }
+  if (HV.chest) { _hvv.set(.13, 1.08, -.27); HV.tilt.localToWorld(_hvv); HV.quiver.position.copy(HV.chest.worldToLocal(_hvv)); HV.chest.getWorldQuaternion(_hvq2); _hvq3.setFromEuler(_hve.set(.12, 0, -.5)); HV.quiver.quaternion.copy(_hvq2.invert().multiply(_hvq1).multiply(_hvq3)); }
   J.root.rotation.set(0, P.spin > 0 && false ? 0 : 0, 0);
   const blink = P.iframe > 0 && P.hurtT > -.55 && P.roll <= 0 && P.spin <= 0 && !P.dead;
   hero.visible = !blink || Math.floor(G.time0 * 18) % 2 === 0;
