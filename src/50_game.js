@@ -2,6 +2,9 @@
    GAME: state, world objects, quests, trials, UI, save, loop
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
+const PATCH_NOTES = [
+  { v: '0.1', d: '2026-12-03', n: ['First release: open world, sword, shield and bow combat, four shrine trials, watchtowers, the Hollow Warden'] },
+];
 const G = {
   started: false, paused: false, dialog: false, cine: false, getOpen: false, time0: 0, clock: 8.5, day: 1,
   gems: 0, arrows: 10, maxArrows: 30, potions: 1, shards: 0, hitstop: 0, slow: 0, warm: 0, satchel: false,
@@ -693,7 +696,7 @@ function renderMenu() {
       [['Move', 'W A S D'], ['Camera', 'Mouse (click the game first)'], ['Sprint', 'Shift'], ['Jump / glide', 'Space, again in mid-air'], ['Attack', 'Left click or J'], ['Spin attack', 'Hold attack, release'], ['Shield / parry', 'Right click or K'], ['Roll', 'F or L'], ['Aim bow', 'Hold R, release to fire'], ['Lock on', 'Q or Tab'], ['Interact / talk', 'E'], ['Red Tonic', '1'], ['Map', 'M'], ['Menu', 'Esc or P'], ['Zoom', 'Mouse wheel'], ['Camera (keys)', 'Arrow keys']];
     B.innerHTML = `<div class="ctl">${rows.map(([a, b]) => `<div><span>${a}</span><span class="kb">${b}</span></div>`).join('')}</div><p style="margin-top:16px;opacity:.75;line-height:1.5">Tip: climbing steep slopes, gliding and sprinting all use stamina. When the wheel turns red you are exhausted and must rest until it refills.</p>`;
   } else if (menuTab === 'system') {
-    B.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;max-width:320px;margin:20px auto"><button class="mbtn main" id="sysResume">Resume</button><button class="mbtn" id="sysSave">Save game</button><button class="mbtn" id="sysTitle">Save and return to title</button></div>`;
+    B.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;max-width:320px;margin:20px auto"><button class="mbtn main" id="sysResume">Resume</button><button class="mbtn" id="sysSave">Save game</button><button class="mbtn" id="sysTitle">Save and return to title</button></div><div class="sh" style="text-align:center">Updates</div>${PATCH_NOTES.map(p => `<div class="qcard" style="max-width:560px;margin:10px auto"><h3>Version ${p.v} <small style="font:500 14px Alegreya Sans;color:#efe6cf;opacity:.6">${p.d}</small></h3><ul>${p.n.map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('')}`;
     $('#sysResume').onclick = closeMenu; $('#sysSave').onclick = () => { saveGame(); toast('Game saved'); SFX.ui(); };
     $('#sysTitle').onclick = () => { saveGame(); location.reload(); };
   }

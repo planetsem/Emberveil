@@ -8,6 +8,6 @@ Goal: every day make Emberveil a bit better without ever breaking it.
 4. Keep the art direction: stylised cel-shaded 3D (MeshToonMaterial + ink outlines on characters), warm painterly colours, Alegreya SC / Alegreya Sans UI with dark panels and cream text. No emoji icons.
 5. Keep save compatibility: the save key is `emberveil_save_v1`; only add fields, never rename or remove them.
 6. Run `bash tools/setup.sh && python3 tests/smoke.py`. Only publish when it passes with zero page errors and you have looked at the screenshots.
-7. Add a line to the "Updates" (patch notes) list in `src/50_game.js` if it exists, otherwise create it as a small section in the System tab.
+7. Add an entry at the top of `PATCH_NOTES` in `src/50_game.js` (bump the version by 0.1, today's date, 1 to 3 short player-facing lines). It shows in Menu → System → Updates.
 8. Publish `index.html` to the artifact, then commit with a clear message and push to `main`.
 9. If something cannot be fixed safely, do not publish. Explain in the run summary.

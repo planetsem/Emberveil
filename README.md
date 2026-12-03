@@ -29,4 +29,4 @@ python3 tests/smoke.py              # full test, or add --quick
 Open `index.html` in a browser to play. It loads three.js r128 from cdnjs/jsdelivr.
 
 ## Live version
-Published as a Claude artifact. See `AGENTS.md` for how the daily improvement agent works.
+Play: https://claude.ai/artifact/PBaotDxo1m8tDTuod62x7c (Claude artifact, slug `b3a352c6-a667-465d-9cbf-dccb4be9d1b3`). See `AGENTS.md` for how the daily improvement agent works.
