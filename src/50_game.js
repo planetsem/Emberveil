@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '1.3', d: '2026-12-04', n: ['Starfall Isle rises far out to the east: cross the Starbridge and touch the great fallen star to ride it up to the Starwell Orrery, a star-keepers\' station in space', 'From the Orrery you can see the whole world below as a planet, with clouds and glowing air', 'Fall off the edge and you plunge all the way back down, burning through the sky to Starfall Isle'] },
   { v: '1.2', d: '2026-12-04', n: ['Sunlight now streams in warm shafts through trees and over hills, with a softer, film-like colour grade', 'Grass parts around you as you walk through it', 'Livelier characters: the hero glances at people, foes and things you can use and leans into turns; villagers turn their heads to watch you pass'] },
   { v: '1.1', d: '2026-12-04', n: ['Meadowrest rebuilt: timber-framed cottages with pitched tiled roofs, shutters, flower boxes, barrels and hanging lanterns; windows and lanterns glow warmly at night', 'Lusher land: finer grass that now also grows in the village, small wildflowers and a mottled meadow floor', 'Warmer sunlight, a deeper blue sky and less haze in the distance'] },
   { v: '1.0', d: '2026-12-04', n: ['Richer, more vibrant colours and less haze; sharper image with real edge smoothing instead of a blurry filter, and auto resolution no longer drops to a pixelated 50%', 'Weapons, shields and dropped items are now a realistic size', 'Closing the inventory no longer leaves the camera stuck, and the minimap view cone points where you look'] },
@@ -798,6 +799,7 @@ function updateSky(dt) {
   if (gradePass) gradePass.uniforms.gt.value = (G.time0 * 7.3) % 100;
   if (gradePass) { gradePass.uniforms.sat.value = 1.22 + G.warm * .06; gradePass.uniforms.warm.value = G.warm + dusk * .5; }
   sky.position.copy(camera.position); stars.position.copy(camera.position);
+  if (typeof starwellSky === 'function') starwellSky(dayK);
   return dayK;
 }
 
@@ -1128,7 +1130,7 @@ function loop(now) {
       G.clock += dt / 40; if (G.clock >= 24) { G.clock -= 24; G.day++; }
       G.stats.play += rdt;
     }
-    updateWorld(dt);
+    updateWorld(dt); updateStarwell(dt);
     saveT -= rdt; if (saveT < 0) { saveT = 15; if (!P.dead && !G.arenaLock) saveGame(); }
   } else if (!G.started && !G.cine) {
     const t = G.time0 * .04; camera.position.set(Math.sin(t) * 120, 70, -80 + Math.cos(t) * 120); camera.lookAt(0, 30, -80);

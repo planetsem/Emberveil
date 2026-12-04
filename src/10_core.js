@@ -100,7 +100,7 @@ function applyGfx() {
     sun.shadow.mapSize.set(gfx.shadows || 512, gfx.shadows || 512);
   }
   scene.traverse(o => { if (o.material) { const m = Array.isArray(o.material) ? o.material : [o.material]; m.forEach(x => x.needsUpdate = true); } });
-  camera.far = gfx.view + 500; camera.updateProjectionMatrix();
+  camera.far = gfx.view + 950; camera.updateProjectionMatrix();
   if (typeof rebuildGrass === 'function') rebuildGrass(true);
   applyRes();
 }

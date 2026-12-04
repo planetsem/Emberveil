@@ -13,11 +13,24 @@ const REGIONS = [
   { id: 'hills', name: 'Windward Hills', sub: 'The wind never quite stops here', x: -260, z: -210, w: 1 },
   { id: 'coast', name: 'Saltmarsh', sub: 'Reeds, gulls and grey water', x: -250, z: 380, w: 1 },
   { id: 'fields', name: 'Amber Fields', sub: 'Wide, golden and quiet', x: 170, z: 120, w: 1 },
+  { id: 'isle', name: 'Starfall Isle', sub: 'Where a fallen star still burns', x: 1180, z: 360, w: .7 },
 ];
 function regionAt(x, z) { let best = REGIONS[0], bd = 1e9; for (const r of REGIONS) { const d = Math.hypot(x - r.x, z - r.z) * r.w; if (d < bd) { bd = d; best = r; } } return best; }
 
 /* ---------- key locations ---------- */
 const VILLAGE = { x: 0, z: 250 };
+/* Starfall Isle: a large island out at sea, east of the mainland, with the Starwell on its summit */
+const ISLE = { x: 1180, z: 360, r: 300, top: 0 };
+function islandH(x, z) {
+  const dx = x - ISLE.x, dz = z - ISLE.z, d = Math.hypot(dx, dz) / ISLE.r; if (d > 1.3) return -26;
+  const e = d + (fbm(x / 110, z / 110, 3) - .5) * .38;
+  let h = lerp(-26, 2.4, smooth(1.12, .9, e));
+  h += smooth(.9, .62, e) * (6 + fbm(x / 45, z / 45, 3) * 12);
+  h += smooth(.5, .04, d) * 34 + smooth(.62, .3, d) * ridge(x / 70, z / 70, 3) * 10;
+  if (d < .09) { if (ISLE.hc === undefined) { ISLE.hc = 0; ISLE.hc = islandH(ISLE.x, ISLE.z + ISLE.r * .1) + 1; } h = lerp(h, ISLE.hc, smooth(.09, .035, d)); }
+  return Math.max(h, -26);
+}
+function nearStarfall(x, z) { const b = ISLE.bridge; return Math.hypot(x - ISLE.x, z - ISLE.z) < ISLE.r * 1.35 || (b && segDist(x, z, b.x0, b.z0, b.x1, b.z1) < 14); }
 const ARENA = { x: 0, z: -72, r: 26 };
 const SHRINES = [
   { id: 'blade', name: 'Trial of the Blade', x: -380, z: 40, desc: 'Defeat every challenger.' },
@@ -81,7 +94,7 @@ const HG = new Float32Array(GN * GN);
 for (let iz = 0; iz < GN; iz++) for (let ix = 0; ix < GN; ix++) HG[iz * GN + ix] = rawH(-HALF + ix * CELL, -HALF + iz * CELL);
 function groundH(x, z) {
   let fx = (x + HALF) / CELL, fz = (z + HALF) / CELL;
-  if (fx < 0 || fz < 0 || fx >= SEG || fz >= SEG) return -26;
+  if (fx < 0 || fz < 0 || fx >= SEG || fz >= SEG) return islandH(x, z);
   const ix = Math.floor(fx), iz = Math.floor(fz); fx -= ix; fz -= iz;
   const i = iz * GN + ix, ha = HG[i], hd = HG[i + 1], hb = HG[i + GN], hc = HG[i + GN + 1];
   return fx + fz <= 1 ? ha + (hd - ha) * fx + (hb - ha) * fz : hc + (hb - hc) * (1 - fx) + (hd - hc) * (1 - fz);
@@ -101,7 +114,7 @@ function forestD(x, z) {
 }
 const BUILT = []; // {x,z,r}
 function markBuilt(x, z, r) { BUILT.push({ x, z, r }); }
-function typeAt(x, z) { const ix = Math.floor((x + HALF) / TR), iz = Math.floor((z + HALF) / TR); if (ix < 0 || iz < 0 || ix >= TN || iz >= TN) return 5; return TYPE[iz * TN + ix]; }
+function typeAt(x, z) { const ix = Math.floor((x + HALF) / TR), iz = Math.floor((z + HALF) / TR); if (ix < 0 || iz < 0 || ix >= TN || iz >= TN) { const h = islandH(x, z); return h < .2 ? 5 : h < 1.6 ? 2 : 0; } return TYPE[iz * TN + ix]; }
 
 /* ---------- terrain colors ---------- */
 const C = (h) => new THREE.Color(h);
@@ -196,18 +209,31 @@ waterMat.uniforms.dTex.value = depthTex; waterU.uTime = waterMat.uniforms.uTime;
 const water = new THREE.Mesh(new THREE.PlaneGeometry(5000, 5000, 1, 1).rotateX(-Math.PI / 2), waterMat); water.position.y = SEA; water.renderOrder = 2; scene.add(water);
 
 /* ---------- sky, sun, stars, clouds ---------- */
-const skyU = { uT: { value: 0 }, dk: { value: 1 }, top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunDir: { value: new V3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, moonDir: { value: new V3() } };
+const skyU = { cA: { value: 1 }, sk: { value: 0 }, uT: { value: 0 }, dk: { value: 1 }, top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, sunDir: { value: new V3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, moonDir: { value: new V3() } };
 const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.ShaderMaterial({
   uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
   vertexShader: 'varying vec3 vD;void main(){vD=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform vec3 top,hor,sunDir,sunCol,moonDir;uniform float uT,dk;varying vec3 vD;
+  fragmentShader: `uniform vec3 top,hor,sunDir,sunCol,moonDir;uniform float uT,dk,cA,sk;varying vec3 vD;
   ` + GLNOISE + `
+  float h3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+  vec3 spaceCol(vec3 d){vec3 c=vec3(.01,.014,.045);
+    float b=dot(d,normalize(vec3(.3,.55,.78)));float band=exp(-b*b*12.);
+    float n1=fb(d.xz*3.+d.y*2.),n2=fb(d.xy*5.-d.z*3.+7.);
+    c+=band*(vec3(.22,.16,.42)*n1+vec3(.6,.34,.2)*n2*n2*1.3);
+    c+=vec3(.38,.07,.46)*smoothstep(.45,.85,fb(d.xz*1.6+vec2(d.y*1.3,3.)))*.75;
+    c+=vec3(.04,.28,.45)*smoothstep(.5,.9,fb(d.yz*1.9+11.))*.65;
+    c+=vec3(.7,.25,.05)*smoothstep(.6,.95,fb(d.xy*2.4-5.))*.55;
+    vec3 p=d*170.;float h=h3(floor(p));float s=smoothstep(.16,.0,length(fract(p)-.5))*step(.962,h)*(.5+.9*fract(h*37.));
+    s*=.65+.35*sin(uT*2.6+h*60.);c+=s*mix(vec3(.75,.82,1.),vec3(1.,.82,.6),fract(h*91.))*1.7;
+    vec3 p2=d*400.;float h2=h3(floor(p2));c+=smoothstep(.22,.0,length(fract(p2)-.5))*step(.985-band*.06,h2)*.8;
+    return c;}
   void main(){float y=vD.y;vec3 c=mix(hor,top,pow(clamp(y,0.,1.),.55));if(y<0.)c=mix(hor,hor*.7,clamp(-y*4.,0.,1.));
   float s=max(dot(vD,sunDir),0.);c+=sunCol*(pow(s,700.)*3.+pow(s,12.)*.35);
   float m=max(dot(vD,moonDir),0.);c+=vec3(.85,.9,1.)*smoothstep(.9994,.9997,m)*.9+vec3(.3,.4,.6)*pow(m,40.)*.15;
   if(y>.02){vec2 cp=vD.xz/(y+.12)*1.4+vec2(uT*.006,uT*.002);float cl=fb(cp)*.65+fb(cp*3.1)*.35;cl=smoothstep(.52,.78,cl)*smoothstep(.02,.25,y);
     float lit=max(dot(normalize(vec3(sunDir.x,.0,sunDir.z)),normalize(vec3(vD.x,0.,vD.z))),0.);
-    vec3 cc=mix(hor*1.05,vec3(1.)*(.35+.65*dk),.6)+sunCol*lit*.25;c=mix(c,cc,cl*.75);}
+    vec3 cc=mix(hor*1.05,vec3(1.)*(.35+.65*dk),.6)+sunCol*lit*.25;c=mix(c,cc,cl*.75*cA);}
+  if(sk>0.){float s2=max(dot(vD,sunDir),0.);c=mix(c,spaceCol(vD)+sunCol*(pow(s2,900.)*4.+pow(s2,40.)*.25),sk);}
   gl_FragColor=vec4(c,1.);}`
 }));
 sky.renderOrder = -10; scene.add(sky);
@@ -494,6 +520,14 @@ const YARD = new Uint8Array(TN * TN); // inside built areas: 1 = building / plaz
 BUILT.forEach(b => { if (b.r < 40) for (let z = b.z - b.r * .7; z <= b.z + b.r * .7; z += TR) for (let x = b.x - b.r * .7; x <= b.x + b.r * .7; x += TR) { const ix = Math.floor((x + HALF) / TR), iz = Math.floor((z + HALF) / TR); if (ix >= 0 && iz >= 0 && ix < TN && iz < TN && Math.hypot(x - b.x, z - b.z) <= b.r * .7) YARD[iz * TN + ix] = 1; } });
 BUILT.forEach(b => { for (let z = b.z - b.r; z <= b.z + b.r; z += TR) for (let x = b.x - b.r; x <= b.x + b.r; x += TR) { if (Math.hypot(x - b.x, z - b.z) > b.r) continue; const ix = Math.floor((x + HALF) / TR), iz = Math.floor((z + HALF) / TR); if (ix >= 0 && iz >= 0 && ix < TN && iz < TN && TYPE[iz * TN + ix] !== 5) TYPE[iz * TN + ix] = 7; } });
 colorTerrain();
+const isleTerrain = (() => {
+  const S = ISLE.r * 2.7, N = 170, g = new THREE.PlaneGeometry(S, S, N, N); g.rotateX(-Math.PI / 2); g.translate(ISLE.x, 0, ISLE.z);
+  const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, islandH(p.getX(i), p.getZ(i)));
+  g.computeVertexNormals(); const nrm = g.attributes.normal, col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) { groundColor(p.getX(i), p.getZ(i), p.getY(i), nrm.getY(i), _c); col[i * 3] = _c.r; col[i * 3 + 1] = _c.g; col[i * 3 + 2] = _c.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const m = new THREE.Mesh(g, terrainMat); m.receiveShadow = true; scene.add(m); ISLE.top = islandH(ISLE.x, ISLE.z); return m;
+})();
 
 /* ---------- vegetation (instanced) ---------- */
 const TREES = [];
@@ -510,6 +544,12 @@ for (let gz = -HALF + 4; gz < HALF - 4; gz += 6.5) for (let gx = -HALF + 4; gx <
   if (h > 45 || z < -200) k = 'pine'; else if (fd > .6) k = srand() < .55 ? 'pine' : 'oak'; else if (Math.hypot(x + 260, z + 210) < 170 && srand() < .5) k = 'autumn'; else if (srand() < .18) k = 'birch';
   if (t === 4) k = 'pine';
   TREES.push({ x, z, h, k, s: sr(.8, 1.35) });
+}
+seedN = 777;
+for (let gz = ISLE.z - ISLE.r; gz < ISLE.z + ISLE.r; gz += 7) for (let gx = ISLE.x - ISLE.r; gx < ISLE.x + ISLE.r; gx += 7) {
+  const x = gx + sr(-3, 3), z = gz + sr(-3, 3), h = islandH(x, z), d = Math.hypot(x - ISLE.x, z - ISLE.z); if (h < 3 || d < 40) continue;
+  const grove = fbm(x / 60 + 40, z / 60, 2), r = srand(); if (r > .03 + smooth(.5, .7, grove) * .5) { if (r < .05) TREES.push({ x, z, h, k: 'rock', s: sr(.8, 2) }); continue; }
+  TREES.push({ x, z, h, k: h > 30 ? 'pine' : srand() < .3 ? 'birch' : 'oak', s: sr(.85, 1.4) });
 }
 const VEG_CHUNKS = [], VEG_CH = 100;
 let VEG_PAINT = null; const VEG_DET = {}; let VEG_DET_ON = false;
@@ -584,6 +624,31 @@ function cullVeg(cx, cz) {
     im.castShadow = name !== 'bush' && name !== 'rock'; im.receiveShadow = true; im.frustumCulled = true;
     scene.add(im);
   }
+})();
+
+(function starfall() {
+  // find the mainland coast and the island beach along the line between them
+  const ax = ISLE.x, az = ISLE.z, ux = -ax / Math.hypot(ax, az), uz = -az / Math.hypot(ax, az);
+  let a = 0; while (a < ISLE.r * 1.3 && islandH(ax + ux * a, az + uz * a) > 1.4) a += 1;
+  let b = a; while (b < 2000 && groundH(ax + ux * b, az + uz * b) < 1.4) b += 1;
+  const x0 = ax + ux * (b + 6), z0 = az + uz * (b + 6), x1 = ax + ux * (a - 8), z1 = az + uz * (a - 8);
+  const len = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / len, dz = (z1 - z0) / len, rot = Math.atan2(dx, dz), y = 2.6;
+  ISLE.bridge = { x0, z0, x1, z1 };
+  const n = Math.ceil(len / 1.2);
+  for (let i = 0; i < n; i++) { const t = (i + .5) / n, x = lerp(x0, x1, t), z = lerp(z0, z1, t); sg(G_BOX, i % 2 ? 0xcfc6b4 : 0xbdb3a0, x, y - .25, z, 0, rot, 0, 4.4, .5, 1.22); }
+  for (let i = 0; i <= n; i += 6) { const t = i / n, x = lerp(x0, x1, t), z = lerp(z0, z1, t); sg(G_CYL6, STONE2, x, -6, z, 0, 0, 0, 1.6, 17, 1.6);
+    for (const sd of [-1, 1]) { const px = x + Math.cos(rot) * sd * 2.1, pz = z - Math.sin(rot) * sd * 2.1; sg(G_BOX, STONE, px, y + .45, pz, 0, rot, 0, .4, .9, .4);
+      if (i % 18 === 0) { sg(G_BOX, 0x2c2620, px, y + 1.4, pz, 0, rot, 0, .12, 1, .12); sg(G_CYL6, 0xffd08a, px, y + 2, pz, 0, 0, 0, .16, .34, .16); sgGlow(G_CYL6, px, y + 2, pz, 0, 0, 0, .18, .32, .18); } } }
+  for (const sd of [-1, 1]) for (let i = 0; i < n; i += 2) { const t = (i + 1) / n, x = lerp(x0, x1, t) + Math.cos(rot) * sd * 2.1, z = lerp(z0, z1, t) - Math.sin(rot) * sd * 2.1; sg(G_BOX, STONE2, x, y + .78, z, 0, rot, 0, .28, .14, 2.45); }
+  PLATS.push({ type: 'o', x: x0, z: z0, dx, dz, len, w: 4.4, y0: y, y1: y, arch: 0 });
+  for (const sd of [-1, 1]) for (let t = 0; t <= len; t += 1.5) addCol(x0 + dx * t + Math.cos(rot) * sd * 2.3, z0 + dz * t - Math.sin(rot) * sd * 2.3, .3, y + 1).bridge = true;
+  // summit: a ring of standing stones and a stepped dais under the Starwell
+  const T = ISLE.top;
+  for (let i = 0; i < 3; i++) sg(G_CYL, i % 2 ? STONE : 0xd8d0be, ISLE.x, T - .6 + i * .35, ISLE.z, 0, 0, 0, 9 - i * 2.2, .7, 9 - i * 2.2);
+  PLATS.push({ type: 'c', x: ISLE.x, z: ISLE.z, r: 4.6, y: T + .45 }, { type: 'c', x: ISLE.x, z: ISLE.z, r: 6.8, y: T + .1 });
+  for (let i = 0; i < 9; i++) { const ang = i / 9 * TAU, x = ISLE.x + Math.cos(ang) * 17, z = ISLE.z + Math.sin(ang) * 17, h = 4 + (i % 3) * 1.5, gy = groundH(x, z);
+    sg(G_BOX, 0xa8a090, x, gy + h / 2 - .4, z, 0, -ang, rand(-.05, .05), 1.4, h, .8); sgGlow(G_BOX, x - Math.cos(ang) * .42, gy + h * .6, z - Math.sin(ang) * .42, 0, -ang, 0, .06, h * .5, .4); addCol(x, z, .9, gy + h); }
+  markBuilt(ISLE.x, ISLE.z, 20);
 })();
 
 /* ---------- grass near player (instanced, wind shader, cuttable) ---------- */

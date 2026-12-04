@@ -232,6 +232,7 @@ function aimEnd(shoot = true) {
 const _v = new V3(), _tip = new V3(), _base = new V3();
 const GRAV = 30;
 function updateHero(dt) {
+  if (P.riding) { hero.position.copy(P.pos); hero.rotation.y += dt * (P.plunge ? 2.5 : 9); if (HV.on) heroAnimModel(dt, 0, false); return; }
   if (P.dead && HV.on) { heroAnimModel(dt, 0, false); hero.position.copy(P.pos); return; }
   if (P.dead) { setBase(); POSE.hipsY = .25; POSE.rootX = -1.5; POSE.torsoX = .2; applyPose(dt, 5); hero.position.copy(P.pos); return; }
   P.iframe -= dt; P.hurtT -= dt; P.drawT -= dt; P.staDelay -= dt; P.coyote -= dt;
@@ -324,7 +325,7 @@ function updateHero(dt) {
   collide(P.pos, .42, P.pos.y);
   if (G.barrier && !G.barrier.down) { const dx = P.pos.x - ARENA.x, dz = P.pos.z - ARENA.z, d = Math.hypot(dx, dz); if (d < 32.5) { P.pos.x = ARENA.x + dx / d * 32.5; P.pos.z = ARENA.z + dz / d * 32.5; } }
   if (G.arenaLock) { const dx = P.pos.x - ARENA.x, dz = P.pos.z - ARENA.z, d = Math.hypot(dx, dz); if (d > 27) { P.pos.x = ARENA.x + dx / d * 27; P.pos.z = ARENA.z + dz / d * 27; } }
-  const lim = HALF - 30; if (Math.hypot(P.pos.x, P.pos.z) > lim) { const d = Math.hypot(P.pos.x, P.pos.z); P.pos.x *= lim / d; P.pos.z *= lim / d; }
+  const lim = HALF - 30; if (Math.hypot(P.pos.x, P.pos.z) > lim && !nearStarfall(P.pos.x, P.pos.z)) { const d = Math.hypot(P.pos.x, P.pos.z); P.pos.x *= lim / d; P.pos.z *= lim / d; }
 
   const fl = getFloor(P.pos.x, P.pos.z, P.pos.y);
   if (!P.swim && !P.climb) {
