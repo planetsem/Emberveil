@@ -1263,29 +1263,61 @@ const staticMesh = (() => { const g = merge(SB); g.computeBoundingSphere(); cons
 /* ---------- map image ---------- */
 const MAPN = 512;
 const mapCanvas = document.createElement('canvas'); mapCanvas.width = mapCanvas.height = MAPN;
+const MAPH = new Float32Array(MAPN * MAPN);
 (function drawMap() {
-  const ctx = mapCanvas.getContext('2d'), img = ctx.createImageData(MAPN, MAPN), d = img.data, s = WS / MAPN;
-  for (let j = 0; j < MAPN; j++) for (let i = 0; i < MAPN; i++) {
-    const x = -HALF + (i + .5) * s, z = -HALF + (j + .5) * s, h = groundH(x, z), k = (j * MAPN + i) * 4;
+  // painted cartographer's map: soft biome colours, hill shading lit from the north-west, contour lines, shore foam and water depth
+  const ctx = mapCanvas.getContext('2d'), img = ctx.createImageData(MAPN, MAPN), d = img.data, s = WS / MAPN, N = MAPN;
+  const col = new Float32Array(N * N * 3);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = -HALF + (i + .5) * s, z = -HALF + (j + .5) * s, h = groundH(x, z), k = j * N + i; MAPH[k] = h;
+    if (h >= 0) { groundColor(x, z, h, groundN(x, z).y, _c); if (typeAt(x, z) === 6) _c.lerp(COL.forest, .35); col[k * 3] = _c.r; col[k * 3 + 1] = _c.g; col[k * 3 + 2] = _c.b; }
+  }
+  const L = new V3(-1, 1.35, -1).normalize(), n = new V3();
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const k = j * N + i, h = MAPH[k], o = k * 4;
+    const hl = MAPH[j * N + Math.max(0, i - 1)], hr = MAPH[j * N + Math.min(N - 1, i + 1)], hu = MAPH[Math.max(0, j - 1) * N + i], hd = MAPH[Math.min(N - 1, j + 1) * N + i];
     let r, g, b;
-    if (h < 0) { const dp = clamp(-h / 20, 0, 1); r = lerp(120, 60, dp); g = lerp(170, 105, dp); b = lerp(178, 140, dp); }
-    else {
-      const t = typeAt(x, z); const ny = groundN(x, z);
-      const hs = clamp(.75 + (ny.x * -.6 + ny.z * -.6) * 1.8, .45, 1.2);
-      groundColor(x, z, h, ny.y, _c);
-      if (t === 6) _c.lerp(COL.forest, .4);
-      r = _c.r * 255; g = _c.g * 255; b = _c.b * 255;
-      const pr = (r + g + b) / 3; r = lerp(pr, r, .7) * hs; g = lerp(pr, g, .7) * hs; b = lerp(pr, b, .7) * hs;
-      r = r * .82 + 236 * .18; g = g * .82 + 226 * .18; b = b * .82 + 200 * .18;
-      if (Math.abs(h % 12) < .45 && h > 3) { r *= .86; g *= .86; b *= .86; }
+    if (h < 0) {
+      const dp = clamp(-h / 14, 0, 1); r = lerp(132, 52, dp); g = lerp(186, 104, dp); b = lerp(190, 138, dp);
+      const shore = Math.max(hl, hr, hu, hd) >= 0; if (shore) { r = 232; g = 240; b = 232; }
+      else if (dp < .55 && ((i + j * .35) % 7) < 1) { r += 10; g += 12; b += 12; }
+    } else {
+      n.set((hl - hr) / (2 * s), 1, (hu - hd) / (2 * s)).normalize(); const lam = clamp(n.dot(L), 0, 1); const sh = .62 + .58 * lam;
+      r = col[k * 3] * 255; g = col[k * 3 + 1] * 255; b = col[k * 3 + 2] * 255;
+      const pr = (r + g + b) / 3; r = lerp(pr, r, .78); g = lerp(pr, g, .78); b = lerp(pr, b, .78);
+      r = (r * .86 + 232 * .14) * sh; g = (g * .86 + 222 * .14) * sh; b = (b * .86 + 192 * .14) * sh;
+      const c0 = Math.floor(h / 8); if (h > 3 && (Math.floor(hr / 8) !== c0 || Math.floor(hd / 8) !== c0)) { const major = Math.floor(Math.max(h, hr, hd) / 8) % 5 === 0; const f = major ? .74 : .87; r *= f; g *= f * .98; b *= f * .95; }
+      if (h < 1.2) { r = lerp(r, 226, .5); g = lerp(g, 210, .5); b = lerp(b, 160, .5); }
     }
-    d[k] = r; d[k + 1] = g; d[k + 2] = b; d[k + 3] = 255;
+    const grain = (hash2(i, j) - .5) * 10; d[o] = clamp(r + grain, 0, 255); d[o + 1] = clamp(g + grain, 0, 255); d[o + 2] = clamp(b + grain * .8, 0, 255); d[o + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
-  ctx.strokeStyle = 'rgba(120,80,40,.55)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
-  ROADS.forEach(r => { ctx.beginPath(); r.forEach((p, i) => { const X = (p[0] + HALF) / s, Y = (p[1] + HALF) / s; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); ctx.stroke(); });
+  ctx.lineCap = 'round';
+  ROADS.forEach(r => { const path = () => { ctx.beginPath(); r.forEach((p, i) => { const X = (p[0] + HALF) / s, Y = (p[1] + HALF) / s; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); };
+    ctx.setLineDash([]); ctx.strokeStyle = 'rgba(90,60,30,.35)'; ctx.lineWidth = 3.2; path(); ctx.stroke(); ctx.strokeStyle = 'rgba(236,222,186,.95)'; ctx.lineWidth = 1.6; ctx.setLineDash([4, 3]); path(); ctx.stroke(); });
   ctx.setLineDash([]);
 })();
+/* the big map: the painted base upscaled, with woods, paper grain, grid and a frame (built once, on first open) */
+let bigMapCanvas = null;
+function buildBigMap() {
+  if (bigMapCanvas) return bigMapCanvas; const S = 1400, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(mapCanvas, 0, 0, S, S);
+  const k = S / WS, P2 = (wx, wz) => [(wx + HALF) * k, (wz + HALF) * k];
+  // woods: little painted crowns with a shadow, pines as dark spikes
+  for (const t of TREES) { if (t.k === 'bush') continue; const [px, py] = P2(t.x, t.z);
+    if (t.k === 'rock') { x.fillStyle = 'rgba(110,104,96,.65)'; x.beginPath(); x.arc(px, py, 1.6, 0, TAU); x.fill(); continue; }
+    if (t.k === 'pine') { x.fillStyle = 'rgba(30,50,36,.35)'; x.beginPath(); x.moveTo(px + 1, py + 2.6); x.lineTo(px + 3.4, py + 2.6); x.lineTo(px + 1.8, py - 2); x.fill();
+      x.fillStyle = t.z < -250 && t.h > 60 ? '#5f7d70' : '#3f6440'; x.beginPath(); x.moveTo(px - 2.2, py + 2.2); x.lineTo(px + 2.2, py + 2.2); x.lineTo(px, py - 3.6); x.closePath(); x.fill(); continue; }
+    const r = 2.1 + t.s * .9; x.fillStyle = 'rgba(30,45,25,.3)'; x.beginPath(); x.arc(px + 1, py + 1.2, r, 0, TAU); x.fill();
+    x.fillStyle = t.k === 'autumn' ? '#b97a3c' : t.k === 'birch' ? '#9fb260' : '#5a8040'; x.beginPath(); x.arc(px, py, r, 0, TAU); x.fill();
+    x.fillStyle = 'rgba(255,255,220,.22)'; x.beginPath(); x.arc(px - r * .3, py - r * .35, r * .45, 0, TAU); x.fill(); }
+  // paper grain and a soft vignette
+  for (let i = 0; i < 26000; i++) { x.fillStyle = Math.random() < .5 ? 'rgba(80,60,30,.05)' : 'rgba(255,248,230,.06)'; x.fillRect(Math.random() * S, Math.random() * S, 1 + Math.random() * 2, 1); }
+  const v = x.createRadialGradient(S / 2, S / 2, S * .35, S / 2, S / 2, S * .75); v.addColorStop(0, 'rgba(60,40,20,0)'); v.addColorStop(1, 'rgba(60,40,20,.38)'); x.fillStyle = v; x.fillRect(0, 0, S, S);
+  // faint survey grid
+  x.strokeStyle = 'rgba(70,50,30,.12)'; x.lineWidth = 1; for (let g = 0; g <= WS; g += 100) { x.beginPath(); x.moveTo(g * k, 0); x.lineTo(g * k, S); x.stroke(); x.beginPath(); x.moveTo(0, g * k); x.lineTo(S, g * k); x.stroke(); }
+  return bigMapCanvas = c;
+}
 const w2m = (x, z, size = MAPN) => [(x + HALF) / WS * size, (z + HALF) / WS * size];
 /* =========================================================
    ASSETS: rigged characters + items (KayKit, CC0), animation helpers
@@ -1389,7 +1421,7 @@ function toonify(root, opts = {}) {
 function cloneModel(key) { const g = ASSET.gltf[key]; if (!g) return null; return THREE.SkeletonUtils.clone(g.scene); }
 function findBone(root, name) { const n2 = THREE.PropertyBinding.sanitizeNodeName(name); let b = null; root.traverse(o => { if (!b && (o.name === name || o.name === n2)) b = o; }); return b; }
 function hideParts(root, names) { root.traverse(o => { if (o.isMesh && names.some(n => o.name.startsWith(n))) o.visible = false; }); }
-function itemModel(key, scale = 1) { const g = ASSET.gltf[key]; if (!g) return new THREE.Group(); const m = g.scene.clone(true); m.scale.setScalar(scale); toonify(m, { ol: .015 }); return m; }
+function itemModel(key, scale = 1) { if (SHIELD_STYLE[key]) { const m = shieldModel(SHIELD_STYLE[key]); m.scale.setScalar(scale); return m; } const g = ASSET.gltf[key]; if (!g) return new THREE.Group(); const m = g.scene.clone(true); m.scale.setScalar(scale); toonify(m, { ol: .015 }); return m; }
 
 /* animator: crossfading state machine on top of AnimationMixer */
 class Animator {
@@ -1627,6 +1659,163 @@ function upgradeVeg() {
     VEG_DET[ck] = D;
   }
   VEG_DET_ON = true; cullVeg(camera.position.x, camera.position.z);
+}
+/* =========================================================
+   PROPS: hand-made shields, the Windsail glider and the tools
+   villagers carry. Built from geometry + small canvas textures
+   (no image files, so nothing for the host to block).
+   ========================================================= */
+function canvasTex(w, h, draw, rep) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); draw(x, w, h);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; if (rep) t.repeat.set(rep[0], rep[1]); t.anisotropy = 4; return t;
+}
+const PROPTEX = {};
+function propTex(name) {
+  if (PROPTEX[name]) return PROPTEX[name];
+  const rnd = mulberry(name.length * 977 + name.charCodeAt(0));
+  const grain = (x, w, h, base, dark, planks) => {
+    x.fillStyle = base; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 160; i++) { x.strokeStyle = `rgba(${dark},${.05 + rnd() * .12})`; x.lineWidth = .5 + rnd() * 1.6; x.beginPath(); const y0 = rnd() * h; x.moveTo(0, y0); for (let px = 0; px <= w; px += 16) x.lineTo(px, y0 + Math.sin(px * .03 + i) * 3 + (rnd() - .5) * 2); x.stroke(); }
+    if (planks) for (let i = 1; i < planks; i++) { const px = i * w / planks; x.fillStyle = `rgba(${dark},.55)`; x.fillRect(px - 1.5, 0, 3, h); x.fillStyle = 'rgba(255,240,210,.08)'; x.fillRect(px + 1.5, 0, 2, h); }
+    for (let i = 0; i < 3; i++) { x.fillStyle = `rgba(${dark},.35)`; x.beginPath(); x.ellipse(rnd() * w, rnd() * h, 3 + rnd() * 4, 2 + rnd() * 2, 0, 0, TAU); x.fill(); }
+  };
+  const t = {
+    plank: () => canvasTex(256, 256, (x, w, h) => grain(x, w, h, '#8a5a34', '40,22,10', 5)),
+    oak: () => canvasTex(256, 256, (x, w, h) => grain(x, w, h, '#6e4426', '30,16,8', 0)),
+    handle: () => canvasTex(128, 128, (x, w, h) => grain(x, w, h, '#7a4f2c', '35,18,8', 0)),
+    leather: () => canvasTex(128, 128, (x, w, h) => { x.fillStyle = '#5a3a24'; x.fillRect(0, 0, w, h); for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(${rnd() < .5 ? '0,0,0' : '255,220,180'},${rnd() * .07})`; x.fillRect(rnd() * w, rnd() * h, 2, 2); } for (let y = 6; y < h; y += 14) { x.strokeStyle = 'rgba(20,10,4,.5)'; x.setLineDash([4, 3]); x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke(); } }),
+    metal: () => canvasTex(128, 128, (x, w, h) => { x.fillStyle = '#8d939b'; x.fillRect(0, 0, w, h); for (let i = 0; i < 400; i++) { x.fillStyle = `rgba(${rnd() < .5 ? '40,30,20' : '255,255,255'},${rnd() * .08})`; x.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 6, 1); } }),
+    sail: () => canvasTex(512, 256, (x, w, h) => {
+      const cells = 11; for (let i = 0; i < cells; i++) { x.fillStyle = i % 2 ? '#f1e6cc' : '#e6d6b2'; x.fillRect(i * w / cells, 0, w / cells + 1, h); }
+      x.fillStyle = '#b8432f'; x.fillRect(0, h * .72, w, h * .1); x.fillStyle = '#e9b44c'; x.fillRect(0, h * .83, w, h * .03);
+      // ember crest in the middle
+      x.save(); x.translate(w / 2, h * .38); x.fillStyle = '#b8432f'; x.beginPath(); x.moveTo(0, -46); x.bezierCurveTo(30, -10, 26, 30, 0, 42); x.bezierCurveTo(-26, 30, -30, -10, 0, -46); x.fill();
+      x.fillStyle = '#e9b44c'; x.beginPath(); x.moveTo(0, -18); x.bezierCurveTo(14, 0, 12, 22, 0, 28); x.bezierCurveTo(-12, 22, -14, 0, 0, -18); x.fill(); x.restore();
+      for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(90,60,30,${rnd() * .05})`; x.fillRect(rnd() * w, rnd() * h, 2, 1); }
+      for (let i = 1; i < cells; i++) { x.fillStyle = 'rgba(70,45,25,.35)'; x.fillRect(i * w / cells - 1, 0, 2, h); }
+    }),
+  };
+  return PROPTEX[name] = t[name]();
+}
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const PM = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: .75, metalness: 0 }, o));
+const PMAT = {};
+function pmat(k) {
+  if (PMAT[k]) return PMAT[k];
+  const m = {
+    plank: () => PM({ map: propTex('plank') }), oak: () => PM({ map: propTex('oak') }), handle: () => PM({ map: propTex('handle') }),
+    leather: () => PM({ map: propTex('leather'), roughness: .9 }), iron: () => PM({ map: propTex('metal'), color: 0x9aa0a8, roughness: .45, metalness: .55 }),
+    dark: () => PM({ map: propTex('metal'), color: 0x50545c, roughness: .5, metalness: .5 }), gold: () => PM({ color: 0xd8a84a, roughness: .35, metalness: .7 }),
+    bone: () => PM({ color: 0xe6dcc4, roughness: .7 }), red: () => PM({ color: 0xa8382c, roughness: .6 }), blue: () => PM({ color: 0x35598c, roughness: .55 }), cream: () => PM({ color: 0xeee2c6, roughness: .6 }),
+    rope: () => PM({ color: 0xc8b48a, roughness: .95 }), cloth: () => PM({ color: 0x8a6a48, roughness: .95 }), fire: () => new THREE.MeshBasicMaterial({ color: 0xffb24a, toneMapped: false }),
+    glass: () => PM({ color: 0xffe2a0, emissive: 0xffb050, emissiveIntensity: 1.2, transparent: true, opacity: .85 }), sail: () => PM({ map: propTex('sail'), side: THREE.DoubleSide, roughness: .85 }),
+    water: () => PM({ color: 0x8aa0a8, roughness: .4, metalness: .6 }),
+  }[k]();
+  return PMAT[k] = m;
+}
+const pm = (geo, mat, x = 0, y = 0, z = 0, parent, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, typeof mat === 'string' ? pmat(mat) : mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; if (parent) parent.add(m); return m; };
+
+/* ---------- shields (front faces +Z, ~0.9 m) ---------- */
+function shapeGeo(shape, depth, bevel = .02) { const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 24 }); g.translate(0, 0, -depth / 2); return g; }
+function planarUV(g, s = 1) { g.computeBoundingBox(); const b = g.boundingBox, p = g.attributes.position, uv = new Float32Array(p.count * 2); for (let i = 0; i < p.count; i++) { uv[i * 2] = (p.getX(i) - b.min.x) / (b.max.x - b.min.x) * s; uv[i * 2 + 1] = (p.getY(i) - b.min.y) / (b.max.y - b.min.y) * s; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return g; }
+function bulge(g, k) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, p.getZ(i) + k * (1 - (x * x + y * y) / .25)); } g.computeVertexNormals(); return g; }
+const heater = (w, h) => { const s = new THREE.Shape(); s.moveTo(-w, h * .55); s.lineTo(w, h * .55); s.lineTo(w, h * .05); s.quadraticCurveTo(w * .95, -h * .55, 0, -h * .95); s.quadraticCurveTo(-w * .95, -h * .55, -w, h * .05); s.closePath(); return s; };
+const circle = r => { const s = new THREE.Shape(); s.absarc(0, 0, r, 0, TAU); return s; };
+const rectS = (w, h, r = .05) => { const s = new THREE.Shape(); s.moveTo(-w + r, -h); s.lineTo(w - r, -h); s.quadraticCurveTo(w, -h, w, -h + r); s.lineTo(w, h - r); s.quadraticCurveTo(w, h, w - r, h); s.lineTo(-w + r, h); s.quadraticCurveTo(-w, h, -w, h - r); s.lineTo(-w, -h + r); s.quadraticCurveTo(-w, -h, -w + r, -h); return s; };
+function rimFrom(shape, mat, z, parent, th = .028) { const pts = shape.getSpacedPoints(64).map(p => new V3(p.x, p.y, 0)); const c = new THREE.CatmullRomCurve3(pts, true); const t = pm(new THREE.TubeGeometry(c, 96, th, 6, true), mat, 0, 0, z, parent); return t; }
+function rivets(parent, pts, z, mat = 'iron', r = .022) { const g = new THREE.SphereGeometry(r, 8, 6, 0, TAU, 0, Math.PI / 2); for (const [x, y] of pts) pm(g, mat, x, y, z, parent, Math.PI / 2); }
+function backHandle(parent) { pm(new THREE.BoxGeometry(.5, .07, .03), 'leather', 0, .05, -.13, parent); pm(new THREE.BoxGeometry(.06, .3, .04), 'handle', 0, -.08, -.13, parent); }
+function shieldModel(style) {
+  const g = new THREE.Group(); g.name = 'shield_' + style;
+  if (style === 'wood') {
+    const sh = circle(.44); const body = pm(bulge(planarUV(shapeGeo(sh, .06), 1), .05), 'plank', 0, 0, 0, g);
+    rimFrom(sh, 'iron', .03, g, .032);
+    for (const y of [-.2, .2]) pm(new THREE.BoxGeometry(.86, .05, .02), 'dark', 0, y, .07 - Math.abs(y) * .05, g);
+    pm(new THREE.SphereGeometry(.11, 20, 12, 0, TAU, 0, Math.PI / 2), 'iron', 0, 0, .07, g, Math.PI / 2);
+    rivets(g, [[-.36, .2], [.36, .2], [-.36, -.2], [.36, -.2], [0, .38], [0, -.38]], .07);
+  } else if (style === 'traveler') {
+    const sh = heater(.42, .5); pm(bulge(planarUV(shapeGeo(sh, .05), 1), .04), 'cream', 0, 0, 0, g);
+    const band = new THREE.Shape(); band.moveTo(-.09, .27); band.lineTo(.09, .27); band.lineTo(.09, -.44); band.lineTo(0, -.47); band.lineTo(-.09, -.44); band.closePath();
+    pm(shapeGeo(band, .01, .004), 'red', 0, 0, .075, g); pm(new THREE.BoxGeometry(.8, .14, .012), 'red', 0, .12, .072, g);
+    const crest = new THREE.Shape(); crest.moveTo(0, .24); crest.bezierCurveTo(.12, .14, .1, .0, 0, -.06); crest.bezierCurveTo(-.1, 0, -.12, .14, 0, .24); pm(shapeGeo(crest, .012, .004), 'gold', 0, 0, .085, g);
+    rimFrom(sh, 'gold', .03, g, .026); rivets(g, [[-.36, .22], [.36, .22], [-.3, -.15], [.3, -.15]], .066, 'gold');
+  } else if (style === 'bone') {
+    const sh = circle(.4); pm(bulge(planarUV(shapeGeo(sh, .04), 1), .03), 'leather', 0, 0, 0, g);
+    for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI; const b = pm(new THREE.CylinderGeometry(.03, .03, .78, 8), 'bone', 0, 0, .06, g, 0, 0, a); }
+    pm(new THREE.SphereGeometry(.09, 14, 10), 'bone', 0, 0, .07, g); rimFrom(sh, 'rope', .02, g, .03);
+  } else if (style === 'soldier') {
+    const sh = heater(.44, .62); pm(bulge(planarUV(shapeGeo(sh, .05), 1), .05), 'blue', 0, 0, 0, g);
+    const inner = heater(.33, .48); rimFrom(inner, 'gold', .07, g, .012);
+    pm(new THREE.BoxGeometry(.1, .9, .014), 'cream', 0, -.04, .075, g); pm(new THREE.BoxGeometry(.7, .1, .014), 'cream', 0, .16, .076, g);
+    pm(new THREE.SphereGeometry(.07, 16, 10, 0, TAU, 0, Math.PI / 2), 'gold', 0, .16, .08, g, Math.PI / 2);
+    rimFrom(sh, 'iron', .03, g, .03);
+  } else if (style === 'spiked') {
+    const sh = circle(.46); pm(bulge(planarUV(shapeGeo(sh, .06), 1), .06), 'oak', 0, 0, 0, g); rimFrom(sh, 'dark', .03, g, .04);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; pm(new THREE.BoxGeometry(.05, .42, .015), 'dark', Math.sin(a) * .2, Math.cos(a) * .2, .085, g, 0, 0, -a); }
+    const cone = new THREE.ConeGeometry(.035, .14, 8); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU + .4; pm(cone, 'iron', Math.sin(a) * .3, Math.cos(a) * .3, .17, g, Math.PI / 2); }
+    pm(new THREE.ConeGeometry(.08, .24, 10), 'iron', 0, 0, .24, g, Math.PI / 2);
+  } else if (style === 'clan') {
+    const s = new THREE.Shape(); const pts = [[0, .5], [.42, .3], [.44, -.2], [0, -.5], [-.44, -.2], [-.42, .3]]; s.moveTo(...pts[0]); pts.slice(1).forEach(p => s.lineTo(...p)); s.closePath();
+    pm(bulge(planarUV(shapeGeo(s, .07), 1), .03), 'leather', 0, 0, 0, g); rimFrom(s, 'oak', .035, g, .04);
+    for (const y of [.18, -.12]) pm(new THREE.BoxGeometry(.84, .07, .02), 'iron', 0, y, .08, g);
+    const ring = pm(new THREE.TorusGeometry(.12, .025, 8, 24), 'gold', 0, .03, .09, g); pm(new THREE.CircleGeometry(.1, 20), 'red', 0, .03, .085, g);
+    for (const [x, y] of pts) pm(new THREE.ConeGeometry(.03, .1, 6), 'bone', x * 1.02, y * 1.02, .03, g, 0, 0, Math.atan2(-x, y));
+  } else if (style === 'tower' || style === 'bonelarge') {
+    const sh = rectS(.42, .58, .12); pm(bulge(planarUV(shapeGeo(sh, .07), 1), .03), style === 'tower' ? 'bone' : 'oak', 0, 0, 0, g);
+    rimFrom(sh, 'dark', .04, g, .035);
+    for (let i = -2; i <= 2; i++) pm(new THREE.CylinderGeometry(.028, .028, 1.02, 8), style === 'tower' ? 'bone' : 'plank', i * .16, 0, .07, g);
+    pm(new THREE.BoxGeometry(.9, .06, .02), 'dark', 0, .3, .1, g); pm(new THREE.BoxGeometry(.9, .06, .02), 'dark', 0, -.3, .1, g);
+    const boss = pm(new THREE.OctahedronGeometry(.13, 0), 'iron', 0, 0, .12, g); boss.scale.set(.8, 1.1, .45);
+  }
+  backHandle(g);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.userData.noToon = true; } });
+  return g;
+}
+const SHIELD_STYLE = { s_round: 'wood', shield: 'traveler', s_shield: 'bone', s_square: 'soldier', s_spikes: 'spiked', s_barb: 'clan', s_bonetower: 'tower', s_shield_l: 'bonelarge' };
+
+/* ---------- Windsail glider: arched cell canopy, lines and a wooden bar ---------- */
+function gliderModel() {
+  const g = new THREE.Group(); g.name = 'windsail';
+  const span = 3.3, chord = 1.15, R = 2.3, seg = 28;
+  const geo = new THREE.PlaneGeometry(span, chord, seg, 6), p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), th = x / R; const camber = Math.sin((y / chord + .5) * Math.PI) * .09;
+    p.setXYZ(i, Math.sin(th) * R, Math.cos(th) * R - R + camber, -y); }
+  geo.computeVertexNormals();
+  const canopy = pm(geo, 'sail', 0, 1.15, 0, g);
+  const under = pm(geo.clone(), PM({ map: propTex('sail'), color: 0xd8c8a8, side: THREE.BackSide, roughness: .9 }), 0, 1.13, 0, g);
+  // leading-edge tube and cell ribs
+  const edge = []; for (let i = 0; i <= 24; i++) { const x = (i / 24 - .5) * span, th = x / R; edge.push(new V3(Math.sin(th) * R, Math.cos(th) * R - R + 1.15, -chord / 2 + .02)); }
+  pm(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 48, .035, 8), 'cream', 0, 0, 0, g);
+  // lines from canopy to the bar ends
+  const barW = .62, lineMat = pmat('rope');
+  for (const s of [-1, 1]) for (let k = 0; k < 4; k++) {
+    const x = s * (.25 + k * .42), th = x / R, top = new V3(Math.sin(th) * R, Math.cos(th) * R - R + 1.13, (k % 2 ? .15 : -.25)), bot = new V3(s * barW / 2, 0, 0);
+    const d = top.clone().sub(bot), L = d.length(); const ln = new THREE.Mesh(new THREE.CylinderGeometry(.006, .006, L, 4), lineMat); ln.position.copy(bot).add(top).multiplyScalar(.5); ln.quaternion.setFromUnitVectors(new V3(0, 1, 0), d.normalize()); g.add(ln);
+  }
+  // wooden control bar with leather grips
+  pm(new THREE.CylinderGeometry(.03, .03, barW + .16, 10), 'handle', 0, 0, 0, g, 0, 0, Math.PI / 2);
+  for (const s of [-1, 1]) { pm(new THREE.CylinderGeometry(.036, .036, .13, 10), 'leather', s * .26, 0, 0, g, 0, 0, Math.PI / 2); pm(new THREE.SphereGeometry(.045, 10, 8), 'gold', s * (barW / 2 + .08), 0, 0, g); }
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.userData.noToon = true; } });
+  return g;
+}
+
+/* ---------- villager tools (held in the right hand, +Y along the handle) ---------- */
+function toolModel(kind) {
+  const g = new THREE.Group(); g.name = 'tool_' + kind;
+  const shaft = (L, r = .022) => pm(new THREE.CylinderGeometry(r, r * 1.1, L, 8), 'handle', 0, L / 2 - .12, 0, g);
+  if (kind === 'axe') { shaft(.85); const head = new THREE.Shape(); head.moveTo(0, .06); head.lineTo(.17, .12); head.quadraticCurveTo(.21, 0, .17, -.12); head.lineTo(0, -.05); head.closePath(); pm(shapeGeo(head, .03, .006), 'iron', .01, .62, 0, g); pm(new THREE.BoxGeometry(.07, .1, .055), 'dark', 0, .62, 0, g); }
+  else if (kind === 'sickle') { shaft(.32, .02); const c = new THREE.EllipseCurve(0, 0, .2, .17, -.2, Math.PI * .95); const pts = c.getPoints(20).map(q => new V3(q.x, q.y, 0)); pm(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, .014, 4), 'iron', -.18, .3, 0, g).scale.set(1, 1, .4); }
+  else if (kind === 'hoe') { shaft(1.2); pm(new THREE.BoxGeometry(.2, .06, .14), 'dark', 0, 1.02, .07, g); }
+  else if (kind === 'hammer') { shaft(.38); pm(new THREE.BoxGeometry(.16, .07, .07), 'dark', 0, .24, 0, g); }
+  else if (kind === 'torch') { shaft(.5, .025); pm(new THREE.CylinderGeometry(.045, .035, .1, 8), 'cloth', 0, .4, 0, g); const f = pm(new THREE.ConeGeometry(.06, .2, 8), 'fire', 0, .54, 0, g); f.castShadow = false; f.userData.flame = true; const l = new THREE.PointLight(0xffa040, .9, 7, 2); l.position.y = .6; g.add(l); }
+  else if (kind === 'can') { pm(new THREE.CylinderGeometry(.09, .1, .2, 14), 'water', .12, -.05, 0, g); pm(new THREE.CylinderGeometry(.012, .018, .26, 6), 'water', .26, .02, 0, g, 0, 0, -1); pm(new THREE.TorusGeometry(.08, .012, 6, 14, Math.PI), 'water', .12, .06, 0, g); }
+  else if (kind === 'lantern') { pm(new THREE.TorusGeometry(.05, .008, 6, 12, Math.PI), 'dark', 0, .02, 0, g); pm(new THREE.CylinderGeometry(.07, .08, .03, 8), 'dark', 0, -.04, 0, g); pm(new THREE.CylinderGeometry(.055, .055, .14, 8), 'glass', 0, -.13, 0, g); pm(new THREE.CylinderGeometry(.08, .08, .02, 8), 'dark', 0, -.21, 0, g); const l = new THREE.PointLight(0xffc070, .7, 6, 2); l.position.y = -.13; g.add(l); }
+  else if (kind === 'crate') { pm(new THREE.BoxGeometry(.5, .36, .38), 'plank', 0, 0, 0, g); for (const y of [-.15, .15]) pm(new THREE.BoxGeometry(.52, .04, .4), 'oak', 0, y, 0, g); }
+  else if (kind === 'mug') { pm(new THREE.CylinderGeometry(.045, .04, .11, 12), 'oak', 0, 0, 0, g); pm(new THREE.TorusGeometry(.03, .008, 6, 10), 'oak', .05, 0, 0, g); }
+  else if (kind === 'book') { pm(new THREE.BoxGeometry(.18, .24, .04), 'red', 0, 0, 0, g); pm(new THREE.BoxGeometry(.17, .23, .042), 'cream', .005, 0, 0, g); }
+  else if (kind === 'basket') { pm(new THREE.CylinderGeometry(.16, .12, .16, 14, 1, true), 'rope', 0, -.12, 0, g).material.side = THREE.DoubleSide; pm(new THREE.TorusGeometry(.15, .012, 6, 16, Math.PI), 'rope', 0, -.05, 0, g); for (let i = 0; i < 5; i++) pm(new THREE.SphereGeometry(.045, 8, 6), 'red', Math.cos(i * 1.3) * .07, -.06, Math.sin(i * 1.3) * .07, g); }
+  g.traverse(o => { if (o.isMesh) o.userData.noToon = true; });
+  return g;
 }
 /* =========================================================
    HERO: model, poses, movement, combat, bow, camera
@@ -2151,7 +2340,28 @@ function heroUseModel() {
   m.traverse(o => { if (o.isMesh) o.castShadow = true; });
   HV.on = true;
   HV.anim.play('Idle');
+  if (human) { J.glider.children.forEach(c => c.visible = false); HV.glider = gliderModel(); HV.glider.position.set(0, 2.02, .08); J.glider.position.set(0, 0, 0); J.glider.add(HV.glider); }
   if (human && chest) { HV.tilt.updateMatrixWorld(true); HV.tilt.getWorldQuaternion(_hvq1); _hvv.set(.1, 1.22, -.2); HV.tilt.localToWorld(_hvv); HV.quiver.position.copy(chest.worldToLocal(_hvv)); chest.getWorldQuaternion(_hvq2); _hvq3.setFromEuler(_hve.set(.12, 0, -.5)); HV.quiver.quaternion.copy(_hvq2.invert().multiply(_hvq1).multiply(_hvq3)); HV.quiverFixed = true; }
+}
+/* two-bone IK: put a hand on a world-space target, elbow bending toward pole */
+const _ik = { a: new V3(), b: new V3(), c: new V3(), t: new V3(), e: new V3(), d: new V3(), p: new V3(), q: new THREE.Quaternion(), w: new THREE.Quaternion(), pw: new THREE.Quaternion() };
+function rotateBoneToward(bone, from, to) {
+  const v1 = _ik.d.copy(from).normalize(), v2 = _ik.p.copy(to).normalize(); _ik.q.setFromUnitVectors(v1, v2);
+  bone.getWorldQuaternion(_ik.w); _ik.w.premultiply(_ik.q); bone.parent.getWorldQuaternion(_ik.pw); bone.quaternion.copy(_ik.pw.invert().multiply(_ik.w)); bone.updateMatrixWorld(true);
+}
+function solveArm(up, lo, hand, target, pole) {
+  up.updateMatrixWorld(true); const S = up.getWorldPosition(_ik.a), E = lo.getWorldPosition(_ik.b), W = hand.getWorldPosition(_ik.c);
+  const L1 = S.distanceTo(E), L2 = E.distanceTo(W); const T = _ik.t.copy(target); let d = T.distanceTo(S); const maxd = (L1 + L2) * .999; const dir = T.clone().sub(S).normalize(); if (d > maxd) { d = maxd; T.copy(S).addScaledVector(dir, d); }
+  const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - a * a)); const pp = pole.clone().sub(dir.clone().multiplyScalar(pole.dot(dir))).normalize();
+  const Ed = S.clone().addScaledVector(dir, a).addScaledVector(pp, h);
+  rotateBoneToward(up, E.clone().sub(S), Ed.clone().sub(S));
+  const E2 = lo.getWorldPosition(new V3()), W2 = hand.getWorldPosition(new V3()); rotateBoneToward(lo, W2.sub(E2), T.clone().sub(E2));
+}
+function gliderGrip() {
+  if (!HV.human || !HV.glider || !P.gliding) return; const B = HV.model.userData.bones; HV.model.updateMatrixWorld(true);
+  const fwd = new V3(Math.sin(P.yaw), 0, Math.cos(P.yaw)), right = new V3(Math.cos(P.yaw), 0, -Math.sin(P.yaw));
+  for (const [side, sx] of [['r', -1], ['l', 1]]) { const tgt = HV.glider.localToWorld(new V3(sx * .26, 0, 0)); const pole = fwd.clone().multiplyScalar(.25).addScaledVector(right, sx).add(new V3(0, -.35, 0)).normalize();
+    solveArm(B['upperarm_' + side], B['lowerarm_' + side], B['hand_' + side], tgt, pole); }
 }
 const _hvShQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 1.1, 0)), _hvq4 = new THREE.Quaternion();
 const _hvq1 = new THREE.Quaternion(), _hvq2 = new THREE.Quaternion(), _hvq3 = new THREE.Quaternion(), _hvv = new V3(), _hve = new THREE.Euler();
@@ -2184,8 +2394,9 @@ function heroAnimModel(dt, mlen, sprint) {
   HV.tilt.rotation.x = lerp(HV.tilt.rotation.x, tilt, 1 - Math.exp(-8 * dt));
   if (HV.warpK) { if (HV.warpK > 0) { HV.warpS = Math.max(0, (HV.warpS ?? 1) - dt * 1.6); if (HV.warpS <= 0) HV.warpK = 0; } else { HV.warpS = Math.min(1, (HV.warpS ?? 0) + dt * 1.2); if (HV.warpS >= 1) HV.warpK = 0; } HV.tilt.scale.set(1 + (1 - (HV.warpS ?? 1)) * -.7, 1 + (1 - (HV.warpS ?? 1)) * 1.6, 1 + (1 - (HV.warpS ?? 1)) * -.7); HV.tilt.visible = (HV.warpS ?? 1) > .04; }
   HV.tilt.position.y = P.swim ? (HV.human ? .05 : .35) : 0;
-  HV.sword.visible = !P.aim && !(HV.human && P.swim); HV.bow.visible = P.aim; if (HV.shield && !P.surf) HV.shield.visible = !(G.inv && heavyWeapon()) && !(HV.human && (P.aim || P.swim));
+  HV.sword.visible = !P.aim && !(HV.human && (P.swim || P.gliding)); HV.bow.visible = P.aim; if (HV.shield && !P.surf) HV.shield.visible = !(G.inv && heavyWeapon()) && !(HV.human && (P.aim || P.swim || P.gliding));
   A.update(dt);
+  gliderGrip();
   // keep held/worn items aligned to the body, whatever the bone axes are
   HV.tilt.updateMatrixWorld(true); HV.tilt.getWorldQuaternion(_hvq1);
   if (HV.bow.visible && HV.bow.parent && !HV.bowModelled) { HV.bow.parent.getWorldQuaternion(_hvq2); HV.bow.quaternion.copy(_hvq2.invert().multiply(_hvq1)); }
@@ -2497,19 +2708,21 @@ function reflectProj(pr) {
   pr.owner = 'hero'; SFX.parry(); G.hitstop = .08; const s = pr.src; const tgt = s ? new V3(s.x, s.y + s.h * .6, s.z) : pr.pos.clone().sub(pr.vel);
   pr.vel = tgt.sub(pr.pos).normalize().multiplyScalar(26); pr.dmg = 6; pr.reflected = true; spawnBurst(pr.pos.x, pr.pos.y, pr.pos.z, 0xfff2b0, 14, 6, .1);
 }
-const _fw = new V3();
+const _fw = new V3(), _sgA = new V3(), _sgB = new V3();
+/* distance from point c to segment a-b (so fast arrows cannot tunnel through targets) */
+function segDist3(a, b, c) { _sgA.copy(b).sub(a); const L = _sgA.lengthSq(); let t = L ? _sgB.copy(c).sub(a).dot(_sgA) / L : 0; t = clamp(t, 0, 1); return _sgB.copy(a).addScaledVector(_sgA, t).distanceTo(c); }
 function updateProjectiles(dt) {
   for (let i = PROJ.length - 1; i >= 0; i--) {
     const p = PROJ[i]; p.life -= dt;
     if (p.stuck) { if (p.life < 0) { scene.remove(p.mesh); PROJ.splice(i, 1); } continue; }
     if (p.home && p.owner === 'enemy') { const t = _fw.set(P.pos.x, P.pos.y + 1.1, P.pos.z).sub(p.pos).normalize().multiplyScalar(p.vel.length()); p.vel.lerp(t, 1 - Math.exp(-p.home * dt)); }
-    p.vel.y -= p.grav * dt; p.pos.addScaledVector(p.vel, dt); p.mesh.position.copy(p.pos);
+    p.prev = (p.prev || new V3()).copy(p.pos); p.vel.y -= p.grav * dt; p.pos.addScaledVector(p.vel, dt); p.mesh.position.copy(p.pos);
     if (p.kind === 'arrow') p.mesh.lookAt(_fw.copy(p.pos).add(p.vel));
     else { p.mesh.scale.setScalar(1 + Math.sin(G.time0 * 20) * .15); if (Math.random() < .5) PART.spawn({ x: p.pos.x, y: p.pos.y, z: p.pos.z, vx: rand(-1, 1), vy: rand(-1, 1), vz: rand(-1, 1), life: .4, size: .14, col: 0xff8a30, grav: 0 }); }
     let dead = p.life < 0;
     if (p.owner === 'hero') {
       for (const e of ENEMIES) { if (!e.alive) continue; const dy = p.pos.y - (e.y + e.h * .5); if (Math.hypot(p.pos.x - e.x, p.pos.z - e.z) < e.r + .35 && Math.abs(dy) < e.h * .6 + .3) { const l = Math.hypot(p.vel.x, p.vel.z) || 1; hitEnemy(e, p.dmg, p.vel.x / l, p.vel.z / l, p.reflected ? 'reflect' : 'arrow'); dead = true; break; } }
-      if (!dead) for (const h of HITTABLES) { if (h.dead) continue; if (p.pos.distanceTo(_fw.set(h.x, h.y, h.z)) < h.r + .3) { h.onHit(p.dmg, 'arrow'); dead = true; break; } }
+      if (!dead) for (const h of HITTABLES) { if (h.dead) continue; if (segDist3(p.prev, p.pos, _fw.set(h.x, h.y, h.z)) < h.r + .3) { h.onHit(p.dmg, 'arrow'); dead = true; break; } }
     } else if (!P.dead && p.pos.distanceTo(_fw.set(P.pos.x, P.pos.y + 1, P.pos.z)) < .85) {
       const r = hurtHero(p.dmg, p.pos.x - p.vel.x, p.pos.z - p.vel.z);
       if (r === 'parry' && p.reflectable) { reflectProj(p); continue; }
@@ -3352,6 +3565,7 @@ async function doCook() {
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '0.8', d: '2026-12-04', n: ['Every villager can be talked to: trade with Hollis and Wren, get axes from Bram, repairs from Garrick, tales and treasure rumours from Ysolde and Mira, a dance buff from Lira, deliver Dov\'s parcel', 'New challenges: Tobin\'s foot race, Vela\'s archery range and the training mannequin, each with a first-time reward', 'Villagers hold real tools, all shields are newly crafted, the Windsail is a proper canopy you grip with both hands, and the map is repainted with hills, contours and woods'] },
   { v: '0.7', d: '2026-12-03', n: ['Equipped gear now shows bottom-right with durability; switch weapon, shield and bow on the fly with Z, X and C (tap the icons on touch)', 'Attacks lock onto the nearest foe in front of you and step in, and button presses during a swing are remembered so combos always chain', 'Picking up gear with a full pouch swaps it for what you hold; dropped gear keeps its wear; selecting equipped gear no longer unequips it; new bag button on touch'] },
   { v: '0.6', d: '2026-12-03', n: ['Meadowrest comes alive: farmers, a woodcutter, a dancer by the hearth, a porter and a night watch, plus a training mannequin you can spar with', 'Ancient twisted trees, dead woods in the gloomy south, mushrooms, clover, wild flowers, petals and stones along the roads', 'More animations: knockback on heavy hits, a shield flourish on perfect guards, eating, Hollows resting at camp and rising from the ground, archers reloading'] },
   { v: '0.5', d: '2026-12-03', n: ['A more realistic look: new human hero, villagers and Hollow enemies with real animations, natural lighting and no more cartoon outlines', 'Forests rebuilt with detailed trees, ferns, flowers and rocks', 'Your hero now grips swords and shields properly, raises the shield to block and rides it when shield surfing'] },
@@ -3479,39 +3693,184 @@ function upgradeNPCs() {
     n.anim = new Animator(m, ASSET.clips); n.anim.play(idle, { at: Math.random() * 2 }); n.headBone = findBone(m, 'head'); n.model = m;
   }
 }
-/* ambient villagers going about their day, and a training mannequin */
+/* ambient villagers: each holds a tool, can be talked to and has something to do with you */
 const VILLAGERS = [];
 function villagerSpot(x, z) { for (let r = 0; r < 12; r += .8) for (let a = 0; a < TAU; a += .7) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (Math.abs(getFloor(px, pz, groundH(px, pz) + 3) - groundH(px, pz)) < .15 && !BOXES.some(b => px > b.x0 - .8 && px < b.x1 + .8 && pz > b.z0 - .8 && pz < b.z1 + .8)) return { x: px, z: pz }; } return { x, z }; }
+const VQ = () => (G.quest.v = G.quest.v || {});
+/* hold a tool: fist tools along the fist axis, hanging ones dangle, carried crates sit in front of the chest */
+function holdTool(m, kind, side = 'r') {
+  const B = m.userData.bones; if (!B) return null; const t = toolModel(kind);
+  if (kind === 'crate') { B.spine_03.add(t); t.position.set(0, .05, .38); t.scale.setScalar(.9); t.userData.carry = true; }
+  else if (kind === 'lantern' || kind === 'can' || kind === 'basket') { B['hand_' + side].add(t); t.position.set(0, .09, .02); t.userData.hang = true; }
+  else if (kind === 'book' || kind === 'mug') { B['hand_' + side].add(t); t.position.set(.03, .09, .04); t.rotation.set(Math.PI / 2, 0, 0); }
+  else { B['hand_' + side].add(t); t.position.set(0, .08, 0); t.rotation.set(Math.PI / 2, 0, 0); }
+  return t;
+}
+const _hq = new THREE.Quaternion(), _hq2 = new THREE.Quaternion();
+function hangUpright(t) { t.parent.getWorldQuaternion(_hq2); t.quaternion.copy(_hq2.invert()); }
+const VDEF = [
+  { id: 'hollis', name: 'Hollis', title: 'farmer', spec: 'farmer', at: [41, -37], clip: 'Harvest', yaw: 0, tool: 'sickle', talk: talkHollis },
+  { id: 'wren', name: 'Wren', title: 'gardener', spec: 'gardener', at: [47, -33], clip: 'Water', yaw: 1.2, tool: 'can', talk: talkWren },
+  { id: 'tobin', name: 'Tobin', title: 'runner', spec: 'farmer', at: [44, -28], clip: 'Plant', yaw: 2.4, tool: 'basket', toolSide: 'l', talk: talkTobin },
+  { id: 'bram', name: 'Bram', title: 'woodcutter', spec: 'woodcutter', at: [-18, 4], clip: 'Chop', yaw: -1.6, tool: 'axe', talk: talkBram },
+  { id: 'ysolde', name: 'Old Ysolde', title: 'storyteller', spec: 'teller', at: [-6, 13], clip: 'SitTalk', yaw: 2.8, tool: 'book', toolSide: 'l', talk: talkYsolde },
+  { id: 'lira', name: 'Lira', title: 'dancer', spec: 'dancer', at: [-2.5, 14], clip: 'Dance', yaw: 3.6, talk: talkLira },
+  { id: 'vela', name: 'Sentry Vela', title: 'night watch', spec: 'watch', at: [4, -20], clip: 'Torch', yaw: 3.1, tool: 'torch', talk: talkVela },
+  { id: 'dov', name: 'Dov', title: 'porter', spec: 'porter', at: [8, 6], to: [-8, 6], clip: 'Carry', yaw: 0, tool: 'crate', talk: talkDov },
+  { id: 'garrick', name: 'Garrick', title: 'smith', spec: 'woodcutter', at: [10, 16], clip: 'Fix', yaw: -.6, tool: 'hammer', talk: talkGarrick },
+  { id: 'mira', name: 'Mira', title: 'innkeeper', spec: 'teller', at: [20, 2], clip: 'Lean', yaw: 1.4, tool: 'mug', talk: talkMira },
+];
 function addVillagers() {
   if (!ASSET.human || VILLAGERS.length) return;
-  const V = VILLAGE, L = [['farmer', 41, -37, 'Harvest', 0], ['gardener', 47, -33, 'Water', 1.2], ['farmer', 44, -30, 'Plant', 2.4], ['woodcutter', -18, 4, 'Chop', -1.6], ['teller', -6, 13, 'SitTalk', 2.8], ['dancer', -2.5, 14, 'Dance', 3.6],
-    ['watch', 4, -20, 'Torch', 3.1], ['porter', 8, 6, 'Carry', 0, { to: [-8, 6] }], ['woodcutter', 10, 16, 'Fix', -.6], ['teller', 20, 2, 'Lean', 1.4]];
-  for (const [spec, dx, dz, clip, yaw, o] of L) {
-    const m = buildHuman(HUMAN[spec]); if (!m) continue; const sp = villagerSpot(V.x + dx, V.z + dz);
-    const g = new THREE.Group(); g.add(m); m.scale.setScalar(.95); g.position.set(sp.x, groundH(sp.x, sp.z) - (clip === 'SitTalk' ? 0 : 0), sp.z); g.rotation.y = yaw; scene.add(g); PROPS.push(g);
-    const A = new Animator(m, humanLib()); A.play(clip, { at: Math.random() * 3 });
-    const v = { g, m, A, clip, from: { x: sp.x, z: sp.z }, to: o && o.to ? villagerSpot(V.x + o.to[0], V.z + o.to[1]) : null, k: 0, dir: 1 };
+  const V = VILLAGE;
+  for (const d of VDEF) {
+    const m = buildHuman(HUMAN[d.spec]); if (!m) continue; const sp = villagerSpot(V.x + d.at[0], V.z + d.at[1]);
+    const g = new THREE.Group(); g.add(m); m.scale.setScalar(.95); g.position.set(sp.x, groundH(sp.x, sp.z), sp.z); g.rotation.y = d.yaw; scene.add(g); PROPS.push(g);
+    const A = new Animator(m, humanLib()); A.play(d.clip, { at: Math.random() * 3 });
+    const v = { d, g, m, A, clip: d.clip, from: { x: sp.x, z: sp.z }, to: d.to ? villagerSpot(V.x + d.to[0], V.z + d.to[1]) : null, k: 0, dir: 1, tool: d.tool ? holdTool(m, d.tool, d.toolSide) : null, yaw0: d.yaw };
     if (!v.to) addCol(sp.x, sp.z, .45, g.position.y + 1.8);
+    if (d.clip === 'SitTalk') { const st = pm(new THREE.CylinderGeometry(.24, .27, .42, 12), 'oak', 0, .21, -.12, g); st.receiveShadow = true; }
+    v.inter = addInter({ x: sp.x, z: sp.z, y: g.position.y + 1, r: 2.6, label: () => `Talk to ${d.name}`, act: () => talkVillager(v) });
     VILLAGERS.push(v);
   }
+  // Pip and Maren hold things too
+  if (NPCS.pip && NPCS.pip.model && NPCS.pip.model.userData.bones) holdTool(NPCS.pip.model, 'lantern', 'l');
+  if (NPCS.maren && NPCS.maren.model && NPCS.maren.model.userData.bones) { const t = holdTool(NPCS.maren.model, 'hoe'); if (t) { t.children.forEach(c => { if (c.geometry && c.geometry.type === 'BoxGeometry') c.visible = false; }); } }
   if (ASSET.gltf.h_mannequin) {
     const sp = villagerSpot(V.x + 9, V.z - 15), m = THREE.SkeletonUtils.clone(ASSET.gltf.h_mannequin.scene); toonify(m).forEach(mt => { mt.map = null; mt.color.set(0xb89468); mt.roughness = .7; mt.needsUpdate = true; });
     let sk = null; m.traverse(o => { if (o.isSkinnedMesh && !sk) sk = o; }); const bones = {}; if (sk) sk.skeleton.bones.forEach(b => bones[b.name] = b); m.userData.bones = bones;
     const g = new THREE.Group(); g.add(m); g.position.set(sp.x, groundH(sp.x, sp.z), sp.z); g.rotation.y = Math.PI; scene.add(g); PROPS.push(g); addCol(sp.x, sp.z, .45, g.position.y + 1.8);
     const A = new Animator(m, humanLib()); A.play('Sword_Block', { at: .3 });
-    const sh = itemModel('shield'); seatItem(sh, 'shield', m); if (bones.hand_l) bones.hand_l.add(sh);
-    VILLAGERS.push({ g, m, A, clip: 'Sword_Block', dummy: true, hitN: 0, lastHit: 0 });
+    const sh = itemModel('s_round'); seatItem(sh, 'shield', m); if (bones.hand_l) bones.hand_l.add(sh);
+    const v = { g, m, A, clip: 'Sword_Block', dummy: true, hitN: 0, lastHit: 0 }; VILLAGERS.push(v);
+    v.inter = addInter({ x: sp.x, z: sp.z, y: g.position.y + 1, r: 2.4, label: () => G.challenge ? 'Training…' : 'Training: 10 hits in 8 s', act: () => startDummyTrial(v) });
   }
 }
+async function talkVillager(v) {
+  const p = v.g.position; v.talking = true; v.g.rotation.y = Math.atan2(P.pos.x - p.x, P.pos.z - p.z); P.yaw = Math.atan2(p.x - P.pos.x, p.z - P.pos.z);
+  v.A.play(v.d.clip === 'SitTalk' ? 'SitTalk' : 'Talk', { fade: .3 }); if (v.tool && v.tool.userData.carry) v.tool.visible = true;
+  try { await v.d.talk(v); } finally { v.talking = false; v.g.rotation.y = v.yaw0; v.A.play(v.clip, { fade: .4 }); saveGame(); }
+}
+const pay = n => { G.gems += n; bumpGems(); SFX.chest(); toast(`+${n} gems`); };
+const spend = n => { if (G.gems < n) { toast('Not enough gems'); return false; } G.gems -= n; bumpGems(); SFX.gem(); return true; };
+const has = (id, n) => (G.inv.mats[id] || 0) >= n;
+const take = (id, n) => { G.inv.mats[id] -= n; if (G.inv.mats[id] <= 0) delete G.inv.mats[id]; };
+async function talkHollis() {
+  const q = VQ();
+  if (!q.hollis) { const k = await say('Hollis', ['Crows, traveler. Crows and Hollows. Between them they\'ve stripped my orchard bare.', 'Bring me <em>5 apples</em> from the wild trees and I\'ll trade you something from my cellar.'], ['I\'ll find some', 'Not now']); if (k === 0) { q.hollis = 1; toast('New task: Apples for Hollis'); } return; }
+  if (q.hollis === 1) { if (!has('apple', 5)) { await say('Hollis', [`Five apples, friend. You have <em>${G.inv.mats.apple || 0}</em>. They grow under the oaks east of the river.`]); return; }
+    take('apple', 5); q.hollis = 2; await say('Hollis', ['Ha! Fine, round ones. Take these: hearty mushrooms from the cellar, good for a long road.']); addItem('mushroom', 3); addItem('pepper', 2); pay(40); return; }
+  const k = await say('Hollis', ['The soil\'s good this year. Want to swap? <em>3 herbs</em> for a <em>hearty mushroom</em>.'], ['Swap 3 herbs', 'Goodbye']);
+  if (k === 0) { if (!has('herb', 3)) toast('You need 3 herbs'); else { take('herb', 3); addItem('mushroom', 1); SFX.gem(); } }
+}
+async function talkWren() {
+  const k = await say('Wren', ['Everything here grows better with a song and a watering can.', 'I sell seeds of flavour. And I know a recipe or two.'], ['Buy Swift Herb · 12 gems', 'Buy Mighty Pepper · 18 gems', 'Recipes?', 'Goodbye']);
+  if (k === 0 && spend(12)) addItem('herb', 1); else if (k === 1 && spend(18)) addItem('pepper', 1);
+  else if (k === 2) await say('Wren', ['Cook at a fire with <em>Tab</em> closed and walk up to the pot.', 'Same ingredients make a stronger meal: <em>peppers</em> for might, <em>herbs</em> for speed, <em>ironcaps</em> for toughness, <em>hearty mushrooms</em> for extra hearts.', 'Mix two kinds and you get Dubious Food. Trust me, I\'ve tried.']);
+}
+/* foot race to the old windmill post and back (Tobin) */
+async function talkTobin() {
+  const q = VQ(), best = q.raceBest;
+  const k = await say('Tobin', ['You look quick. I run to the <em>marker stone by the river bridge</em> and back every morning.', best ? `Your best time is <em>${best.toFixed(1)} s</em>. Beat 40 seconds for a prize.` : 'Beat me there and back in under <em>40 seconds</em> and I\'ll pay you.'], ['Race!', 'Maybe later']);
+  if (k !== 0) return; startRace();
+}
+function startRace() {
+  const s = { x: P.pos.x, z: P.pos.z }, far = { x: VILLAGE.x + 62, z: VILLAGE.z + 8 };
+  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, 30, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: .35, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+  beacon.position.set(far.x, groundH(far.x, far.z) + 15, far.z); scene.add(beacon);
+  G.challenge = { kind: 'race', t: 0, leg: 0, from: s, far, beacon, title: 'Tobin\'s Race', text: () => `${G.challenge.leg ? 'Back to Tobin' : 'Touch the light'} · ${G.challenge.t.toFixed(1)} s`, x: far.x, z: far.z };
+  SFX.reveal(); toast('Go!');
+}
+async function talkBram() {
+  const q = VQ();
+  const k = await say('Bram', ['Oak, ash, pine. Each one sings different when the axe bites.', q.bram ? 'Need another axe? Same deal.' : 'Bring me <em>3 monster bones</em> and I\'ll fit them to an axe head for you. Or buy a plain one.'], ['Trade 3 bones for a Bone Axe', 'Buy Woodcutter\'s Axe · 60 gems', 'Goodbye']);
+  if (k === 0) { if (!has('bone', 3)) toast('You need 3 monster bones'); else { take('bone', 3); q.bram = 1; addItem('bone_axe'); SFX.chest(); } }
+  else if (k === 1 && spend(60)) addItem('axe_wood');
+}
+async function talkYsolde() {
+  const lines = ['Sit, child. Before the Veil, the Ember burned on the Spire and every hearth in the valley was lit from it.', 'Then the Warden came, and the light went into the four shrines to hide.'];
+  let hint = null, bd = 1e9; for (const s of SHRINES) { if (G.shrines[s.id]) continue; const d = Math.hypot(s.x - P.pos.x, s.z - P.pos.z); if (d < bd) { bd = d; hint = s; } }
+  if (!hint) for (const L of LANTERNS) { if (G.lanterns[L.id]) continue; const d = Math.hypot(L.x - P.pos.x, L.z - P.pos.z); if (d < bd) { bd = d; hint = { x: L.x, z: L.z, name: 'a lost lantern' }; } }
+  if (hint) { lines.push(`The old songs speak of <em>${hint.name}</em>, ${bearing(hint.x, hint.z)} of here. I've marked it for you.`); G.hint = { x: hint.x, z: hint.z, title: 'Ysolde\'s tale', text: `Seek ${hint.name}` }; }
+  else lines.push('You have found every light there is to find. The valley owes you a song.');
+  await say('Old Ysolde', lines);
+}
+function bearing(x, z) { const a = Math.atan2(x - P.pos.x, -(z - P.pos.z)); const n = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']; return n[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8]; }
+async function talkLira() {
+  const q = VQ(), day = Math.floor((G.day || 1));
+  const k = await say('Lira', ['The hearth keeps the music going. Dance with me? It puts wind in your heels.'], ['Dance!', 'Not today']);
+  if (k !== 0) return;
+  if (q.liraDay === day) { await say('Lira', ['Again? Your feet need a rest. Come back tomorrow.']); return; }
+  q.liraDay = day; heroOneShot('Dance', 3.5); SFX.reveal(); G.buff = { type: 'swift', t: 240 }; toast(`${BUFFS.swift.name} for 240s`);
+}
+/* archery range: 5 targets in 30 seconds (Vela) */
+async function talkVela() {
+  const q = VQ();
+  const k = await say('Sentry Vela', ['I keep the watch fire. And my aim sharp.', q.velaBest ? `Your record: <em>${q.velaBest}/5</em> targets.` : 'Hit all <em>5 targets</em> on the range within 30 seconds and the guard will reward you.'], ['Try the range', 'Goodbye']);
+  if (k !== 0) return; if (!equipped('bows')) { toast('Equip a bow first'); return; } if (G.arrows < 5) { G.arrows = Math.max(G.arrows, 5); toast('Vela lends you arrows'); }
+  startArchery();
+}
+function startArchery() {
+  const base = { x: P.pos.x, z: P.pos.z }, yaw = P.yaw, tg = [];
+  for (let i = 0; i < 5; i++) { const a = yaw + (i - 2) * .32, d = 14 + (i % 3) * 5, x = base.x + Math.sin(a) * d, z = base.z + Math.cos(a) * d, y = groundH(x, z) + 1.4 + (i % 2) * .8;
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = Math.atan2(base.x - x, base.z - z); scene.add(g);
+    [[.55, 0xefe6cf], [.4, 0xb8432f], [.25, 0xefe6cf], [.11, 0xb8432f]].forEach(([r, c], j) => { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshStandardMaterial({ color: c, roughness: .8 })); m.position.z = j * .01; g.add(m); });
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, y - groundH(x, z), 6), pmat('handle')); post.position.y = -(y - groundH(x, z)) / 2; g.add(post);
+    const h = { x, y, z, r: .6, g, onHit() { if (h.dead) return; h.dead = true; SFX.chime ? SFX.chime() : SFX.gem(); spawnBurst(x, y, z, 0xffd27a, 16, 5, .14); scene.remove(g); G.challenge.n++; } }; HITTABLES.push(h); tg.push(h);
+  }
+  G.challenge = { kind: 'archery', t: 30, n: 0, tg, title: 'Vela\'s Range', text: () => `Targets ${G.challenge.n}/5 · ${Math.max(0, G.challenge.t).toFixed(1)} s` };
+  toast('Draw your bow! (R)');
+}
+async function talkDov() {
+  const q = VQ();
+  if (!q.dov) { const k = await say('Dov', ['Crates, crates, crates. My back is a crate.', 'Could you carry this <em>parcel to Pip</em> at the market? He pays the courier.'], ['Deliver it', 'No time']); if (k === 0) { q.dov = 1; toast('New task: Dov\'s Parcel'); } return; }
+  if (q.dov === 1) { await say('Dov', ['Pip\'s stall is by the well. Don\'t shake it, it\'s eggs.']); return; }
+  await say('Dov', ['Pip says you didn\'t crack a single egg. You\'re hired, any time.']);
+}
+async function talkGarrick() {
+  const w = equipped('weapons'), s = equipped('shields');
+  const cost = it => it ? Math.ceil((ITEMS[it.id].dur - it.dur) * 2.5) : 0; const cw = cost(w), cs = cost(s);
+  const k = await say('Garrick', ['Bring me your battered steel. Hammer, heat, a little swearing, good as new.'], [w ? (cw ? `Repair ${ITEMS[w.id].name} · ${cw} gems` : `${ITEMS[w.id].name} is in good shape`) : 'No weapon equipped', s ? (cs ? `Repair ${ITEMS[s.id].name} · ${cs} gems` : `${ITEMS[s.id].name} is in good shape`) : 'No shield equipped', 'Goodbye']);
+  if (k === 0 && w && cw && spend(cw)) { w.dur = ITEMS[w.id].dur; SFX.parry(); toast('Weapon repaired'); }
+  if (k === 1 && s && cs && spend(cs)) { s.dur = ITEMS[s.id].dur; SFX.parry(); toast('Shield repaired'); }
+}
+async function talkMira() {
+  let best = null, bd = 1e9; for (const c of CHESTS) { if (c.opened || G.chests[c.id]) continue; const d = Math.hypot(c.x - P.pos.x, c.z - P.pos.z); if (d < bd) { bd = d; best = c; } }
+  const k = await say('Mira', ['Ale\'s warm, gossip\'s warmer. For <em>15 gems</em> I\'ll tell you where a treasure chest is hiding.'], [best ? 'Pay for a rumour · 15 gems' : 'No rumours left', 'A glass of milk · 10 gems', 'Goodbye']);
+  if (k === 0 && best && spend(15)) { G.hint = { x: best.x, z: best.z, title: 'Mira\'s rumour', text: 'A chest is hidden here' }; await say('Mira', [`A traveller swore there's a chest ${bearing(best.x, best.z)} of here, about ${Math.round(bd)} paces. It's on your compass now.`]); }
+  if (k === 1 && spend(10)) { P.hp = Math.min(P.maxHp, P.hp + 8); SFX.heart(); heroOneShot('Eat', 1.6); toast('Refreshing!'); }
+}
+function startDummyTrial(v) { if (G.challenge) return; G.challenge = { kind: 'dummy', t: 8, n: 0, v, title: 'Training', text: () => `Hits ${G.challenge.n}/10 · ${Math.max(0, G.challenge.t).toFixed(1)} s` }; toast('Strike!'); }
+function endChallenge(win, msg) {
+  const C = G.challenge; if (!C) return; G.challenge = null; const q = VQ();
+  if (C.beacon) scene.remove(C.beacon); if (C.tg) C.tg.forEach(h => { if (!h.dead) { h.dead = true; scene.remove(h.g); } });
+  toast(msg);
+  if (C.kind === 'race' && win) { const first = !q.raceWon; q.raceWon = 1; q.raceBest = Math.min(q.raceBest || 999, C.t); pay(first ? 100 : 20); if (first) { P.maxSta = Math.min(400, P.maxSta + 20); toast('Max stamina up!'); } }
+  if (C.kind === 'archery') { q.velaBest = Math.max(q.velaBest || 0, C.n); if (win) { const first = !q.velaWon; q.velaWon = 1; pay(first ? 80 : 15); if (first) { G.maxArrows += 10; G.arrows = G.maxArrows; toast('Quiver holds 10 more arrows!'); } } }
+  if (C.kind === 'dummy' && win) { const first = !q.dummyWon; q.dummyWon = 1; pay(first ? 50 : 5); }
+  saveGame();
+}
+function updateChallenge(dt) {
+  const C = G.challenge; if (!C) return;
+  if (C.kind === 'race') { C.t += dt; C.beacon.material.opacity = .25 + Math.sin(G.time0 * 6) * .1;
+    if (!C.leg && Math.hypot(P.pos.x - C.far.x, P.pos.z - C.far.z) < 3) { C.leg = 1; SFX.gem(); C.beacon.position.set(C.from.x, groundH(C.from.x, C.from.z) + 15, C.from.z); C.x = C.from.x; C.z = C.from.z; toast('Now back!'); }
+    else if (C.leg && Math.hypot(P.pos.x - C.from.x, P.pos.z - C.from.z) < 3.5) endChallenge(C.t < 40, `Finished in ${C.t.toFixed(1)} s${C.t < 40 ? '!' : ' · too slow'}`);
+    else if (C.t > 120) endChallenge(false, 'Race abandoned'); }
+  else if (C.kind === 'archery') { C.t -= dt; if (C.n >= 5) endChallenge(true, 'All targets hit!'); else if (C.t <= 0) endChallenge(false, `Time! ${C.n}/5 targets`); }
+  else if (C.kind === 'dummy') { C.t -= dt; if (C.n >= 10) endChallenge(true, '10 hits! Well struck'); else if (C.t <= 0) endChallenge(false, `Time! ${C.n}/10 hits`); }
+}
 function updateVillagers(dt) {
+  updateChallenge(dt);
   for (const v of VILLAGERS) {
     const d = Math.hypot(P.pos.x - v.g.position.x, P.pos.z - v.g.position.z); if (d > 110) continue;
-    if (v.to) { const L = Math.hypot(v.to.x - v.from.x, v.to.z - v.from.z) || 1; v.k += v.dir * dt * 1.2 / L; if (v.k > 1 || v.k < 0) { v.k = clamp(v.k, 0, 1); v.dir *= -1; }
-      const x = lerp(v.from.x, v.to.x, v.k), z = lerp(v.from.z, v.to.z, v.k); v.g.position.set(x, groundH(x, z), z); v.g.rotation.y = Math.atan2((v.to.x - v.from.x) * v.dir, (v.to.z - v.from.z) * v.dir); }
-    if (v.dummy) { if (P.atk > 0 && d < 2.6 && G.time0 - v.lastHit > .35 && Math.abs(angDiff(P.yaw, Math.atan2(v.g.position.x - P.pos.x, v.g.position.z - P.pos.z))) < 1.1) { v.lastHit = G.time0; v.hitN++; v.A.play('Hit_A', { once: true, id: v.hitN, fade: .05 }); SFX.hit(); hitSpark(v.g.position.x, v.g.position.y + 1.3, v.g.position.z, 0xffe0b0, 1.4); v.backT = G.time0 + .7; }
+    if (v.to && !v.talking) { const L = Math.hypot(v.to.x - v.from.x, v.to.z - v.from.z) || 1; v.k += v.dir * dt * 1.2 / L; if (v.k > 1 || v.k < 0) { v.k = clamp(v.k, 0, 1); v.dir *= -1; }
+      const x = lerp(v.from.x, v.to.x, v.k), z = lerp(v.from.z, v.to.z, v.k); v.g.position.set(x, groundH(x, z), z); v.yaw0 = v.g.rotation.y = Math.atan2((v.to.x - v.from.x) * v.dir, (v.to.z - v.from.z) * v.dir); v.inter.x = x; v.inter.z = z; }
+    if (v.dummy) { if (P.atk > 0 && d < 2.6 && G.time0 - v.lastHit > .35 && Math.abs(angDiff(P.yaw, Math.atan2(v.g.position.x - P.pos.x, v.g.position.z - P.pos.z))) < 1.1) { v.lastHit = G.time0; v.hitN++; v.A.play('Hit_A', { once: true, id: v.hitN, fade: .05 }); SFX.hit(); hitSpark(v.g.position.x, v.g.position.y + 1.3, v.g.position.z, 0xffe0b0, 1.4); v.backT = G.time0 + .7; if (G.challenge && G.challenge.kind === 'dummy') G.challenge.n++; }
       else if (v.backT && G.time0 > v.backT) { v.backT = 0; v.A.play('Sword_Block', { fade: .3 }); } }
     v.A.update(dt);
+    if (v.tool) { if (v.tool.userData.hang) hangUpright(v.tool); v.tool.traverse(o => { if (o.userData.flame) o.scale.set(1 + Math.sin(G.time0 * 13) * .12, 1 + Math.sin(G.time0 * 17) * .2, 1); }); }
   }
+  for (const id of ['pip']) { const n = NPCS[id]; if (n && n.model) n.model.traverse(o => { if (o.name === 'tool_lantern') hangUpright(o); }); }
 }
 const questMark = new THREE.Sprite(alertMat); questMark.scale.set(.8, .8, 1); scene.add(questMark);
 
@@ -3807,6 +4166,7 @@ async function talkMaren() {
 }
 async function talkPip() {
   const q = G.quest;
+  if (q.v && q.v.dov === 1) { await say('Pip', ['A parcel from Dov? Eggs! Not one cracked. Here, courier\'s fee.']); q.v.dov = 2; pay(40); saveGame(); }
   if (!q.pipMet) { q.pipMet = 1; await say('Pip', ['Welcome to <em>Pip\'s Provisions</em>! Arrows, tonics, the finest goods in Meadowrest.', '...Also the only goods in Meadowrest. Times are hard.']); }
   if (q.pip === 0) {
     const k = await say('Pip', ['Say, you look handy with a blade. A band of rattling skeletons raided my cart and ran off with my <em>satchel</em>.', 'They camp in Thornwood, just north of the old watchtower. Get it back and I\'ll pay you well.'], ['I\'ll get it back', 'Maybe later']);
@@ -3832,6 +4192,9 @@ function drinkPotion() { if (!canAct() || G.potions <= 0) { if (G.potions <= 0) 
 /* ---------- objectives ---------- */
 function objective() {
   const q = G.quest;
+  if (G.challenge) return { title: G.challenge.title, text: G.challenge.text(), x: G.challenge.x, z: G.challenge.z };
+  if (G.hint) { if (Math.hypot(G.hint.x - P.pos.x, G.hint.z - P.pos.z) < 8) G.hint = null; else return G.hint; }
+  if (q.v && q.v.dov === 1 && q.main !== 0) return { title: 'Dov\'s Parcel', text: 'Bring the parcel to Pip', x: NPCSPOTS.pip.x, z: NPCSPOTS.pip.z };
   if (q.main === 0) return { title: 'The Fading Ember', text: 'Speak with Elder Maren', x: NPCSPOTS.maren.x, z: NPCSPOTS.maren.z };
   if (q.main === 1) {
     if (G.trial) return { title: G.trial.s.name, text: G.trial.s.desc, x: G.trial.s.x, z: G.trial.s.z };
@@ -4141,12 +4504,20 @@ async function fastTravel(p) {
   warpFx('out', P.pos.x, P.pos.y, P.pos.z); HV.warpK = 1; await wait(650); $('#fade').classList.add('white'); await fade(true); const c = p.id === 'village' ? { x: VILLAGE.x - 4, z: VILLAGE.z + 15 } : SH[p.id] ? { x: p.x + 4, z: p.z + 4 } : { x: p.x, z: p.z + 6 };
   teleport(c.x, c.z); CAM.yaw = P.yaw + Math.PI; await wait(250); warpFx('in', P.pos.x, P.pos.y, P.pos.z); HV.warpK = -1; await fade(false); $('#fade').classList.remove('white'); await wait(700); G.cine = false; document.body.classList.remove('cine'); banner(p.n, '', 2); tryLock();
 }
+function drawCompassRose(c, x, y, r) {
+  c.save(); c.translate(x, y); c.fillStyle = 'rgba(246,238,216,.75)'; c.beginPath(); c.arc(0, 0, r * .62, 0, TAU); c.fill(); c.strokeStyle = 'rgba(60,40,20,.7)'; c.lineWidth = 1.5; c.stroke();
+  for (let i = 0; i < 8; i++) { const L = i % 2 ? r * .55 : r, a = i * Math.PI / 4; c.save(); c.rotate(a); c.fillStyle = i === 0 ? '#b8432f' : i % 2 ? '#8a7a5a' : '#3a2a1a'; c.beginPath(); c.moveTo(0, -L); c.lineTo(r * .14, 0); c.lineTo(-r * .14, 0); c.closePath(); c.fill(); c.restore(); }
+  c.font = '800 15px "Alegreya SC",serif'; c.textAlign = 'center'; c.fillStyle = '#3a2a1a'; c.fillText('N', 0, -r - 5); c.restore();
+}
 function drawBigMap() {
   const cv = $('#bigmap'); if (!cv) return; const ctx = cv.getContext('2d'), W = cv.width;
-  ctx.fillStyle = '#7fa8b4'; ctx.fillRect(0, 0, W, W); ctx.drawImage(mapCanvas, 0, 0, W, W); ctx.drawImage(fogCanvas, 0, 0, W, W);
+  ctx.fillStyle = '#7fa8b4'; ctx.fillRect(0, 0, W, W); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(buildBigMap(), 0, 0, W, W); ctx.drawImage(fogCanvas, 0, 0, W, W);
+  ctx.strokeStyle = 'rgba(60,40,20,.85)'; ctx.lineWidth = 6; ctx.strokeRect(3, 3, W - 6, W - 6); ctx.strokeStyle = 'rgba(233,196,106,.8)'; ctx.lineWidth = 1.5; ctx.strokeRect(10, 10, W - 20, W - 20);
+  drawCompassRose(ctx, W - 70, W - 78, 44);
   const toXY = (x, z) => w2m(x, z, W);
-  ctx.font = '700 19px "Alegreya SC",serif'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(30,22,14,.7)';
-  REGIONS.forEach(r => { const fi = Math.floor((r.z + HALF) / (WS / FOGN)) * FOGN + Math.floor((r.x + HALF) / (WS / FOGN)); if (!FOG[fi]) return; const [x, y] = toXY(r.x, r.z); ctx.fillText(r.name, x, y - 18); });
+  ctx.font = '800 21px "Alegreya SC",serif'; ctx.textAlign = 'center'; if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
+  REGIONS.forEach(r => { const fi = Math.floor((r.z + HALF) / (WS / FOGN)) * FOGN + Math.floor((r.x + HALF) / (WS / FOGN)); if (!FOG[fi]) return; const [x, y] = toXY(r.x, r.z); ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(246,238,216,.85)'; ctx.lineWidth = 5; ctx.strokeText(r.name.toUpperCase(), x, y - 18); ctx.fillStyle = 'rgba(52,36,22,.9)'; ctx.fillText(r.name.toUpperCase(), x, y - 18); });
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   mapMarkers(ctx, toXY, 13, () => true);
   const o = objective(); if (o.x !== undefined) { const [x, y] = toXY(o.x, o.z); drawIcon(ctx, 'goal', x, y + 22, 16); }
   const [px, py] = toXY(P.pos.x, P.pos.z); ctx.save(); ctx.translate(px, py); ctx.rotate(-P.yaw + Math.PI); ctx.fillStyle = '#ffd23a'; ctx.strokeStyle = '#14110d'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(9, 10); ctx.lineTo(0, 5); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();

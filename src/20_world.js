@@ -635,27 +635,59 @@ const staticMesh = (() => { const g = merge(SB); g.computeBoundingSphere(); cons
 /* ---------- map image ---------- */
 const MAPN = 512;
 const mapCanvas = document.createElement('canvas'); mapCanvas.width = mapCanvas.height = MAPN;
+const MAPH = new Float32Array(MAPN * MAPN);
 (function drawMap() {
-  const ctx = mapCanvas.getContext('2d'), img = ctx.createImageData(MAPN, MAPN), d = img.data, s = WS / MAPN;
-  for (let j = 0; j < MAPN; j++) for (let i = 0; i < MAPN; i++) {
-    const x = -HALF + (i + .5) * s, z = -HALF + (j + .5) * s, h = groundH(x, z), k = (j * MAPN + i) * 4;
+  // painted cartographer's map: soft biome colours, hill shading lit from the north-west, contour lines, shore foam and water depth
+  const ctx = mapCanvas.getContext('2d'), img = ctx.createImageData(MAPN, MAPN), d = img.data, s = WS / MAPN, N = MAPN;
+  const col = new Float32Array(N * N * 3);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = -HALF + (i + .5) * s, z = -HALF + (j + .5) * s, h = groundH(x, z), k = j * N + i; MAPH[k] = h;
+    if (h >= 0) { groundColor(x, z, h, groundN(x, z).y, _c); if (typeAt(x, z) === 6) _c.lerp(COL.forest, .35); col[k * 3] = _c.r; col[k * 3 + 1] = _c.g; col[k * 3 + 2] = _c.b; }
+  }
+  const L = new V3(-1, 1.35, -1).normalize(), n = new V3();
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const k = j * N + i, h = MAPH[k], o = k * 4;
+    const hl = MAPH[j * N + Math.max(0, i - 1)], hr = MAPH[j * N + Math.min(N - 1, i + 1)], hu = MAPH[Math.max(0, j - 1) * N + i], hd = MAPH[Math.min(N - 1, j + 1) * N + i];
     let r, g, b;
-    if (h < 0) { const dp = clamp(-h / 20, 0, 1); r = lerp(120, 60, dp); g = lerp(170, 105, dp); b = lerp(178, 140, dp); }
-    else {
-      const t = typeAt(x, z); const ny = groundN(x, z);
-      const hs = clamp(.75 + (ny.x * -.6 + ny.z * -.6) * 1.8, .45, 1.2);
-      groundColor(x, z, h, ny.y, _c);
-      if (t === 6) _c.lerp(COL.forest, .4);
-      r = _c.r * 255; g = _c.g * 255; b = _c.b * 255;
-      const pr = (r + g + b) / 3; r = lerp(pr, r, .7) * hs; g = lerp(pr, g, .7) * hs; b = lerp(pr, b, .7) * hs;
-      r = r * .82 + 236 * .18; g = g * .82 + 226 * .18; b = b * .82 + 200 * .18;
-      if (Math.abs(h % 12) < .45 && h > 3) { r *= .86; g *= .86; b *= .86; }
+    if (h < 0) {
+      const dp = clamp(-h / 14, 0, 1); r = lerp(132, 52, dp); g = lerp(186, 104, dp); b = lerp(190, 138, dp);
+      const shore = Math.max(hl, hr, hu, hd) >= 0; if (shore) { r = 232; g = 240; b = 232; }
+      else if (dp < .55 && ((i + j * .35) % 7) < 1) { r += 10; g += 12; b += 12; }
+    } else {
+      n.set((hl - hr) / (2 * s), 1, (hu - hd) / (2 * s)).normalize(); const lam = clamp(n.dot(L), 0, 1); const sh = .62 + .58 * lam;
+      r = col[k * 3] * 255; g = col[k * 3 + 1] * 255; b = col[k * 3 + 2] * 255;
+      const pr = (r + g + b) / 3; r = lerp(pr, r, .78); g = lerp(pr, g, .78); b = lerp(pr, b, .78);
+      r = (r * .86 + 232 * .14) * sh; g = (g * .86 + 222 * .14) * sh; b = (b * .86 + 192 * .14) * sh;
+      const c0 = Math.floor(h / 8); if (h > 3 && (Math.floor(hr / 8) !== c0 || Math.floor(hd / 8) !== c0)) { const major = Math.floor(Math.max(h, hr, hd) / 8) % 5 === 0; const f = major ? .74 : .87; r *= f; g *= f * .98; b *= f * .95; }
+      if (h < 1.2) { r = lerp(r, 226, .5); g = lerp(g, 210, .5); b = lerp(b, 160, .5); }
     }
-    d[k] = r; d[k + 1] = g; d[k + 2] = b; d[k + 3] = 255;
+    const grain = (hash2(i, j) - .5) * 10; d[o] = clamp(r + grain, 0, 255); d[o + 1] = clamp(g + grain, 0, 255); d[o + 2] = clamp(b + grain * .8, 0, 255); d[o + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
-  ctx.strokeStyle = 'rgba(120,80,40,.55)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
-  ROADS.forEach(r => { ctx.beginPath(); r.forEach((p, i) => { const X = (p[0] + HALF) / s, Y = (p[1] + HALF) / s; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); ctx.stroke(); });
+  ctx.lineCap = 'round';
+  ROADS.forEach(r => { const path = () => { ctx.beginPath(); r.forEach((p, i) => { const X = (p[0] + HALF) / s, Y = (p[1] + HALF) / s; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); };
+    ctx.setLineDash([]); ctx.strokeStyle = 'rgba(90,60,30,.35)'; ctx.lineWidth = 3.2; path(); ctx.stroke(); ctx.strokeStyle = 'rgba(236,222,186,.95)'; ctx.lineWidth = 1.6; ctx.setLineDash([4, 3]); path(); ctx.stroke(); });
   ctx.setLineDash([]);
 })();
+/* the big map: the painted base upscaled, with woods, paper grain, grid and a frame (built once, on first open) */
+let bigMapCanvas = null;
+function buildBigMap() {
+  if (bigMapCanvas) return bigMapCanvas; const S = 1400, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(mapCanvas, 0, 0, S, S);
+  const k = S / WS, P2 = (wx, wz) => [(wx + HALF) * k, (wz + HALF) * k];
+  // woods: little painted crowns with a shadow, pines as dark spikes
+  for (const t of TREES) { if (t.k === 'bush') continue; const [px, py] = P2(t.x, t.z);
+    if (t.k === 'rock') { x.fillStyle = 'rgba(110,104,96,.65)'; x.beginPath(); x.arc(px, py, 1.6, 0, TAU); x.fill(); continue; }
+    if (t.k === 'pine') { x.fillStyle = 'rgba(30,50,36,.35)'; x.beginPath(); x.moveTo(px + 1, py + 2.6); x.lineTo(px + 3.4, py + 2.6); x.lineTo(px + 1.8, py - 2); x.fill();
+      x.fillStyle = t.z < -250 && t.h > 60 ? '#5f7d70' : '#3f6440'; x.beginPath(); x.moveTo(px - 2.2, py + 2.2); x.lineTo(px + 2.2, py + 2.2); x.lineTo(px, py - 3.6); x.closePath(); x.fill(); continue; }
+    const r = 2.1 + t.s * .9; x.fillStyle = 'rgba(30,45,25,.3)'; x.beginPath(); x.arc(px + 1, py + 1.2, r, 0, TAU); x.fill();
+    x.fillStyle = t.k === 'autumn' ? '#b97a3c' : t.k === 'birch' ? '#9fb260' : '#5a8040'; x.beginPath(); x.arc(px, py, r, 0, TAU); x.fill();
+    x.fillStyle = 'rgba(255,255,220,.22)'; x.beginPath(); x.arc(px - r * .3, py - r * .35, r * .45, 0, TAU); x.fill(); }
+  // paper grain and a soft vignette
+  for (let i = 0; i < 26000; i++) { x.fillStyle = Math.random() < .5 ? 'rgba(80,60,30,.05)' : 'rgba(255,248,230,.06)'; x.fillRect(Math.random() * S, Math.random() * S, 1 + Math.random() * 2, 1); }
+  const v = x.createRadialGradient(S / 2, S / 2, S * .35, S / 2, S / 2, S * .75); v.addColorStop(0, 'rgba(60,40,20,0)'); v.addColorStop(1, 'rgba(60,40,20,.38)'); x.fillStyle = v; x.fillRect(0, 0, S, S);
+  // faint survey grid
+  x.strokeStyle = 'rgba(70,50,30,.12)'; x.lineWidth = 1; for (let g = 0; g <= WS; g += 100) { x.beginPath(); x.moveTo(g * k, 0); x.lineTo(g * k, S); x.stroke(); x.beginPath(); x.moveTo(0, g * k); x.lineTo(S, g * k); x.stroke(); }
+  return bigMapCanvas = c;
+}
 const w2m = (x, z, size = MAPN) => [(x + HALF) / WS * size, (z + HALF) / WS * size];

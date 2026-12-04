@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '0.8', d: '2026-12-04', n: ['Every villager can be talked to: trade with Hollis and Wren, get axes from Bram, repairs from Garrick, tales and treasure rumours from Ysolde and Mira, a dance buff from Lira, deliver Dov\'s parcel', 'New challenges: Tobin\'s foot race, Vela\'s archery range and the training mannequin, each with a first-time reward', 'Villagers hold real tools, all shields are newly crafted, the Windsail is a proper canopy you grip with both hands, and the map is repainted with hills, contours and woods'] },
   { v: '0.7', d: '2026-12-03', n: ['Equipped gear now shows bottom-right with durability; switch weapon, shield and bow on the fly with Z, X and C (tap the icons on touch)', 'Attacks lock onto the nearest foe in front of you and step in, and button presses during a swing are remembered so combos always chain', 'Picking up gear with a full pouch swaps it for what you hold; dropped gear keeps its wear; selecting equipped gear no longer unequips it; new bag button on touch'] },
   { v: '0.6', d: '2026-12-03', n: ['Meadowrest comes alive: farmers, a woodcutter, a dancer by the hearth, a porter and a night watch, plus a training mannequin you can spar with', 'Ancient twisted trees, dead woods in the gloomy south, mushrooms, clover, wild flowers, petals and stones along the roads', 'More animations: knockback on heavy hits, a shield flourish on perfect guards, eating, Hollows resting at camp and rising from the ground, archers reloading'] },
   { v: '0.5', d: '2026-12-03', n: ['A more realistic look: new human hero, villagers and Hollow enemies with real animations, natural lighting and no more cartoon outlines', 'Forests rebuilt with detailed trees, ferns, flowers and rocks', 'Your hero now grips swords and shields properly, raises the shield to block and rides it when shield surfing'] },
@@ -130,39 +131,184 @@ function upgradeNPCs() {
     n.anim = new Animator(m, ASSET.clips); n.anim.play(idle, { at: Math.random() * 2 }); n.headBone = findBone(m, 'head'); n.model = m;
   }
 }
-/* ambient villagers going about their day, and a training mannequin */
+/* ambient villagers: each holds a tool, can be talked to and has something to do with you */
 const VILLAGERS = [];
 function villagerSpot(x, z) { for (let r = 0; r < 12; r += .8) for (let a = 0; a < TAU; a += .7) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (Math.abs(getFloor(px, pz, groundH(px, pz) + 3) - groundH(px, pz)) < .15 && !BOXES.some(b => px > b.x0 - .8 && px < b.x1 + .8 && pz > b.z0 - .8 && pz < b.z1 + .8)) return { x: px, z: pz }; } return { x, z }; }
+const VQ = () => (G.quest.v = G.quest.v || {});
+/* hold a tool: fist tools along the fist axis, hanging ones dangle, carried crates sit in front of the chest */
+function holdTool(m, kind, side = 'r') {
+  const B = m.userData.bones; if (!B) return null; const t = toolModel(kind);
+  if (kind === 'crate') { B.spine_03.add(t); t.position.set(0, .05, .38); t.scale.setScalar(.9); t.userData.carry = true; }
+  else if (kind === 'lantern' || kind === 'can' || kind === 'basket') { B['hand_' + side].add(t); t.position.set(0, .09, .02); t.userData.hang = true; }
+  else if (kind === 'book' || kind === 'mug') { B['hand_' + side].add(t); t.position.set(.03, .09, .04); t.rotation.set(Math.PI / 2, 0, 0); }
+  else { B['hand_' + side].add(t); t.position.set(0, .08, 0); t.rotation.set(Math.PI / 2, 0, 0); }
+  return t;
+}
+const _hq = new THREE.Quaternion(), _hq2 = new THREE.Quaternion();
+function hangUpright(t) { t.parent.getWorldQuaternion(_hq2); t.quaternion.copy(_hq2.invert()); }
+const VDEF = [
+  { id: 'hollis', name: 'Hollis', title: 'farmer', spec: 'farmer', at: [41, -37], clip: 'Harvest', yaw: 0, tool: 'sickle', talk: talkHollis },
+  { id: 'wren', name: 'Wren', title: 'gardener', spec: 'gardener', at: [47, -33], clip: 'Water', yaw: 1.2, tool: 'can', talk: talkWren },
+  { id: 'tobin', name: 'Tobin', title: 'runner', spec: 'farmer', at: [44, -28], clip: 'Plant', yaw: 2.4, tool: 'basket', toolSide: 'l', talk: talkTobin },
+  { id: 'bram', name: 'Bram', title: 'woodcutter', spec: 'woodcutter', at: [-18, 4], clip: 'Chop', yaw: -1.6, tool: 'axe', talk: talkBram },
+  { id: 'ysolde', name: 'Old Ysolde', title: 'storyteller', spec: 'teller', at: [-6, 13], clip: 'SitTalk', yaw: 2.8, tool: 'book', toolSide: 'l', talk: talkYsolde },
+  { id: 'lira', name: 'Lira', title: 'dancer', spec: 'dancer', at: [-2.5, 14], clip: 'Dance', yaw: 3.6, talk: talkLira },
+  { id: 'vela', name: 'Sentry Vela', title: 'night watch', spec: 'watch', at: [4, -20], clip: 'Torch', yaw: 3.1, tool: 'torch', talk: talkVela },
+  { id: 'dov', name: 'Dov', title: 'porter', spec: 'porter', at: [8, 6], to: [-8, 6], clip: 'Carry', yaw: 0, tool: 'crate', talk: talkDov },
+  { id: 'garrick', name: 'Garrick', title: 'smith', spec: 'woodcutter', at: [10, 16], clip: 'Fix', yaw: -.6, tool: 'hammer', talk: talkGarrick },
+  { id: 'mira', name: 'Mira', title: 'innkeeper', spec: 'teller', at: [20, 2], clip: 'Lean', yaw: 1.4, tool: 'mug', talk: talkMira },
+];
 function addVillagers() {
   if (!ASSET.human || VILLAGERS.length) return;
-  const V = VILLAGE, L = [['farmer', 41, -37, 'Harvest', 0], ['gardener', 47, -33, 'Water', 1.2], ['farmer', 44, -30, 'Plant', 2.4], ['woodcutter', -18, 4, 'Chop', -1.6], ['teller', -6, 13, 'SitTalk', 2.8], ['dancer', -2.5, 14, 'Dance', 3.6],
-    ['watch', 4, -20, 'Torch', 3.1], ['porter', 8, 6, 'Carry', 0, { to: [-8, 6] }], ['woodcutter', 10, 16, 'Fix', -.6], ['teller', 20, 2, 'Lean', 1.4]];
-  for (const [spec, dx, dz, clip, yaw, o] of L) {
-    const m = buildHuman(HUMAN[spec]); if (!m) continue; const sp = villagerSpot(V.x + dx, V.z + dz);
-    const g = new THREE.Group(); g.add(m); m.scale.setScalar(.95); g.position.set(sp.x, groundH(sp.x, sp.z) - (clip === 'SitTalk' ? 0 : 0), sp.z); g.rotation.y = yaw; scene.add(g); PROPS.push(g);
-    const A = new Animator(m, humanLib()); A.play(clip, { at: Math.random() * 3 });
-    const v = { g, m, A, clip, from: { x: sp.x, z: sp.z }, to: o && o.to ? villagerSpot(V.x + o.to[0], V.z + o.to[1]) : null, k: 0, dir: 1 };
+  const V = VILLAGE;
+  for (const d of VDEF) {
+    const m = buildHuman(HUMAN[d.spec]); if (!m) continue; const sp = villagerSpot(V.x + d.at[0], V.z + d.at[1]);
+    const g = new THREE.Group(); g.add(m); m.scale.setScalar(.95); g.position.set(sp.x, groundH(sp.x, sp.z), sp.z); g.rotation.y = d.yaw; scene.add(g); PROPS.push(g);
+    const A = new Animator(m, humanLib()); A.play(d.clip, { at: Math.random() * 3 });
+    const v = { d, g, m, A, clip: d.clip, from: { x: sp.x, z: sp.z }, to: d.to ? villagerSpot(V.x + d.to[0], V.z + d.to[1]) : null, k: 0, dir: 1, tool: d.tool ? holdTool(m, d.tool, d.toolSide) : null, yaw0: d.yaw };
     if (!v.to) addCol(sp.x, sp.z, .45, g.position.y + 1.8);
+    if (d.clip === 'SitTalk') { const st = pm(new THREE.CylinderGeometry(.24, .27, .42, 12), 'oak', 0, .21, -.12, g); st.receiveShadow = true; }
+    v.inter = addInter({ x: sp.x, z: sp.z, y: g.position.y + 1, r: 2.6, label: () => `Talk to ${d.name}`, act: () => talkVillager(v) });
     VILLAGERS.push(v);
   }
+  // Pip and Maren hold things too
+  if (NPCS.pip && NPCS.pip.model && NPCS.pip.model.userData.bones) holdTool(NPCS.pip.model, 'lantern', 'l');
+  if (NPCS.maren && NPCS.maren.model && NPCS.maren.model.userData.bones) { const t = holdTool(NPCS.maren.model, 'hoe'); if (t) { t.children.forEach(c => { if (c.geometry && c.geometry.type === 'BoxGeometry') c.visible = false; }); } }
   if (ASSET.gltf.h_mannequin) {
     const sp = villagerSpot(V.x + 9, V.z - 15), m = THREE.SkeletonUtils.clone(ASSET.gltf.h_mannequin.scene); toonify(m).forEach(mt => { mt.map = null; mt.color.set(0xb89468); mt.roughness = .7; mt.needsUpdate = true; });
     let sk = null; m.traverse(o => { if (o.isSkinnedMesh && !sk) sk = o; }); const bones = {}; if (sk) sk.skeleton.bones.forEach(b => bones[b.name] = b); m.userData.bones = bones;
     const g = new THREE.Group(); g.add(m); g.position.set(sp.x, groundH(sp.x, sp.z), sp.z); g.rotation.y = Math.PI; scene.add(g); PROPS.push(g); addCol(sp.x, sp.z, .45, g.position.y + 1.8);
     const A = new Animator(m, humanLib()); A.play('Sword_Block', { at: .3 });
-    const sh = itemModel('shield'); seatItem(sh, 'shield', m); if (bones.hand_l) bones.hand_l.add(sh);
-    VILLAGERS.push({ g, m, A, clip: 'Sword_Block', dummy: true, hitN: 0, lastHit: 0 });
+    const sh = itemModel('s_round'); seatItem(sh, 'shield', m); if (bones.hand_l) bones.hand_l.add(sh);
+    const v = { g, m, A, clip: 'Sword_Block', dummy: true, hitN: 0, lastHit: 0 }; VILLAGERS.push(v);
+    v.inter = addInter({ x: sp.x, z: sp.z, y: g.position.y + 1, r: 2.4, label: () => G.challenge ? 'Training…' : 'Training: 10 hits in 8 s', act: () => startDummyTrial(v) });
   }
 }
+async function talkVillager(v) {
+  const p = v.g.position; v.talking = true; v.g.rotation.y = Math.atan2(P.pos.x - p.x, P.pos.z - p.z); P.yaw = Math.atan2(p.x - P.pos.x, p.z - P.pos.z);
+  v.A.play(v.d.clip === 'SitTalk' ? 'SitTalk' : 'Talk', { fade: .3 }); if (v.tool && v.tool.userData.carry) v.tool.visible = true;
+  try { await v.d.talk(v); } finally { v.talking = false; v.g.rotation.y = v.yaw0; v.A.play(v.clip, { fade: .4 }); saveGame(); }
+}
+const pay = n => { G.gems += n; bumpGems(); SFX.chest(); toast(`+${n} gems`); };
+const spend = n => { if (G.gems < n) { toast('Not enough gems'); return false; } G.gems -= n; bumpGems(); SFX.gem(); return true; };
+const has = (id, n) => (G.inv.mats[id] || 0) >= n;
+const take = (id, n) => { G.inv.mats[id] -= n; if (G.inv.mats[id] <= 0) delete G.inv.mats[id]; };
+async function talkHollis() {
+  const q = VQ();
+  if (!q.hollis) { const k = await say('Hollis', ['Crows, traveler. Crows and Hollows. Between them they\'ve stripped my orchard bare.', 'Bring me <em>5 apples</em> from the wild trees and I\'ll trade you something from my cellar.'], ['I\'ll find some', 'Not now']); if (k === 0) { q.hollis = 1; toast('New task: Apples for Hollis'); } return; }
+  if (q.hollis === 1) { if (!has('apple', 5)) { await say('Hollis', [`Five apples, friend. You have <em>${G.inv.mats.apple || 0}</em>. They grow under the oaks east of the river.`]); return; }
+    take('apple', 5); q.hollis = 2; await say('Hollis', ['Ha! Fine, round ones. Take these: hearty mushrooms from the cellar, good for a long road.']); addItem('mushroom', 3); addItem('pepper', 2); pay(40); return; }
+  const k = await say('Hollis', ['The soil\'s good this year. Want to swap? <em>3 herbs</em> for a <em>hearty mushroom</em>.'], ['Swap 3 herbs', 'Goodbye']);
+  if (k === 0) { if (!has('herb', 3)) toast('You need 3 herbs'); else { take('herb', 3); addItem('mushroom', 1); SFX.gem(); } }
+}
+async function talkWren() {
+  const k = await say('Wren', ['Everything here grows better with a song and a watering can.', 'I sell seeds of flavour. And I know a recipe or two.'], ['Buy Swift Herb · 12 gems', 'Buy Mighty Pepper · 18 gems', 'Recipes?', 'Goodbye']);
+  if (k === 0 && spend(12)) addItem('herb', 1); else if (k === 1 && spend(18)) addItem('pepper', 1);
+  else if (k === 2) await say('Wren', ['Cook at a fire with <em>Tab</em> closed and walk up to the pot.', 'Same ingredients make a stronger meal: <em>peppers</em> for might, <em>herbs</em> for speed, <em>ironcaps</em> for toughness, <em>hearty mushrooms</em> for extra hearts.', 'Mix two kinds and you get Dubious Food. Trust me, I\'ve tried.']);
+}
+/* foot race to the old windmill post and back (Tobin) */
+async function talkTobin() {
+  const q = VQ(), best = q.raceBest;
+  const k = await say('Tobin', ['You look quick. I run to the <em>marker stone by the river bridge</em> and back every morning.', best ? `Your best time is <em>${best.toFixed(1)} s</em>. Beat 40 seconds for a prize.` : 'Beat me there and back in under <em>40 seconds</em> and I\'ll pay you.'], ['Race!', 'Maybe later']);
+  if (k !== 0) return; startRace();
+}
+function startRace() {
+  const s = { x: P.pos.x, z: P.pos.z }, far = { x: VILLAGE.x + 62, z: VILLAGE.z + 8 };
+  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, 30, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: .35, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+  beacon.position.set(far.x, groundH(far.x, far.z) + 15, far.z); scene.add(beacon);
+  G.challenge = { kind: 'race', t: 0, leg: 0, from: s, far, beacon, title: 'Tobin\'s Race', text: () => `${G.challenge.leg ? 'Back to Tobin' : 'Touch the light'} · ${G.challenge.t.toFixed(1)} s`, x: far.x, z: far.z };
+  SFX.reveal(); toast('Go!');
+}
+async function talkBram() {
+  const q = VQ();
+  const k = await say('Bram', ['Oak, ash, pine. Each one sings different when the axe bites.', q.bram ? 'Need another axe? Same deal.' : 'Bring me <em>3 monster bones</em> and I\'ll fit them to an axe head for you. Or buy a plain one.'], ['Trade 3 bones for a Bone Axe', 'Buy Woodcutter\'s Axe · 60 gems', 'Goodbye']);
+  if (k === 0) { if (!has('bone', 3)) toast('You need 3 monster bones'); else { take('bone', 3); q.bram = 1; addItem('bone_axe'); SFX.chest(); } }
+  else if (k === 1 && spend(60)) addItem('axe_wood');
+}
+async function talkYsolde() {
+  const lines = ['Sit, child. Before the Veil, the Ember burned on the Spire and every hearth in the valley was lit from it.', 'Then the Warden came, and the light went into the four shrines to hide.'];
+  let hint = null, bd = 1e9; for (const s of SHRINES) { if (G.shrines[s.id]) continue; const d = Math.hypot(s.x - P.pos.x, s.z - P.pos.z); if (d < bd) { bd = d; hint = s; } }
+  if (!hint) for (const L of LANTERNS) { if (G.lanterns[L.id]) continue; const d = Math.hypot(L.x - P.pos.x, L.z - P.pos.z); if (d < bd) { bd = d; hint = { x: L.x, z: L.z, name: 'a lost lantern' }; } }
+  if (hint) { lines.push(`The old songs speak of <em>${hint.name}</em>, ${bearing(hint.x, hint.z)} of here. I've marked it for you.`); G.hint = { x: hint.x, z: hint.z, title: 'Ysolde\'s tale', text: `Seek ${hint.name}` }; }
+  else lines.push('You have found every light there is to find. The valley owes you a song.');
+  await say('Old Ysolde', lines);
+}
+function bearing(x, z) { const a = Math.atan2(x - P.pos.x, -(z - P.pos.z)); const n = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']; return n[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8]; }
+async function talkLira() {
+  const q = VQ(), day = Math.floor((G.day || 1));
+  const k = await say('Lira', ['The hearth keeps the music going. Dance with me? It puts wind in your heels.'], ['Dance!', 'Not today']);
+  if (k !== 0) return;
+  if (q.liraDay === day) { await say('Lira', ['Again? Your feet need a rest. Come back tomorrow.']); return; }
+  q.liraDay = day; heroOneShot('Dance', 3.5); SFX.reveal(); G.buff = { type: 'swift', t: 240 }; toast(`${BUFFS.swift.name} for 240s`);
+}
+/* archery range: 5 targets in 30 seconds (Vela) */
+async function talkVela() {
+  const q = VQ();
+  const k = await say('Sentry Vela', ['I keep the watch fire. And my aim sharp.', q.velaBest ? `Your record: <em>${q.velaBest}/5</em> targets.` : 'Hit all <em>5 targets</em> on the range within 30 seconds and the guard will reward you.'], ['Try the range', 'Goodbye']);
+  if (k !== 0) return; if (!equipped('bows')) { toast('Equip a bow first'); return; } if (G.arrows < 5) { G.arrows = Math.max(G.arrows, 5); toast('Vela lends you arrows'); }
+  startArchery();
+}
+function startArchery() {
+  const base = { x: P.pos.x, z: P.pos.z }, yaw = P.yaw, tg = [];
+  for (let i = 0; i < 5; i++) { const a = yaw + (i - 2) * .32, d = 14 + (i % 3) * 5, x = base.x + Math.sin(a) * d, z = base.z + Math.cos(a) * d, y = groundH(x, z) + 1.4 + (i % 2) * .8;
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = Math.atan2(base.x - x, base.z - z); scene.add(g);
+    [[.55, 0xefe6cf], [.4, 0xb8432f], [.25, 0xefe6cf], [.11, 0xb8432f]].forEach(([r, c], j) => { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshStandardMaterial({ color: c, roughness: .8 })); m.position.z = j * .01; g.add(m); });
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, y - groundH(x, z), 6), pmat('handle')); post.position.y = -(y - groundH(x, z)) / 2; g.add(post);
+    const h = { x, y, z, r: .6, g, onHit() { if (h.dead) return; h.dead = true; SFX.chime ? SFX.chime() : SFX.gem(); spawnBurst(x, y, z, 0xffd27a, 16, 5, .14); scene.remove(g); G.challenge.n++; } }; HITTABLES.push(h); tg.push(h);
+  }
+  G.challenge = { kind: 'archery', t: 30, n: 0, tg, title: 'Vela\'s Range', text: () => `Targets ${G.challenge.n}/5 · ${Math.max(0, G.challenge.t).toFixed(1)} s` };
+  toast('Draw your bow! (R)');
+}
+async function talkDov() {
+  const q = VQ();
+  if (!q.dov) { const k = await say('Dov', ['Crates, crates, crates. My back is a crate.', 'Could you carry this <em>parcel to Pip</em> at the market? He pays the courier.'], ['Deliver it', 'No time']); if (k === 0) { q.dov = 1; toast('New task: Dov\'s Parcel'); } return; }
+  if (q.dov === 1) { await say('Dov', ['Pip\'s stall is by the well. Don\'t shake it, it\'s eggs.']); return; }
+  await say('Dov', ['Pip says you didn\'t crack a single egg. You\'re hired, any time.']);
+}
+async function talkGarrick() {
+  const w = equipped('weapons'), s = equipped('shields');
+  const cost = it => it ? Math.ceil((ITEMS[it.id].dur - it.dur) * 2.5) : 0; const cw = cost(w), cs = cost(s);
+  const k = await say('Garrick', ['Bring me your battered steel. Hammer, heat, a little swearing, good as new.'], [w ? (cw ? `Repair ${ITEMS[w.id].name} · ${cw} gems` : `${ITEMS[w.id].name} is in good shape`) : 'No weapon equipped', s ? (cs ? `Repair ${ITEMS[s.id].name} · ${cs} gems` : `${ITEMS[s.id].name} is in good shape`) : 'No shield equipped', 'Goodbye']);
+  if (k === 0 && w && cw && spend(cw)) { w.dur = ITEMS[w.id].dur; SFX.parry(); toast('Weapon repaired'); }
+  if (k === 1 && s && cs && spend(cs)) { s.dur = ITEMS[s.id].dur; SFX.parry(); toast('Shield repaired'); }
+}
+async function talkMira() {
+  let best = null, bd = 1e9; for (const c of CHESTS) { if (c.opened || G.chests[c.id]) continue; const d = Math.hypot(c.x - P.pos.x, c.z - P.pos.z); if (d < bd) { bd = d; best = c; } }
+  const k = await say('Mira', ['Ale\'s warm, gossip\'s warmer. For <em>15 gems</em> I\'ll tell you where a treasure chest is hiding.'], [best ? 'Pay for a rumour · 15 gems' : 'No rumours left', 'A glass of milk · 10 gems', 'Goodbye']);
+  if (k === 0 && best && spend(15)) { G.hint = { x: best.x, z: best.z, title: 'Mira\'s rumour', text: 'A chest is hidden here' }; await say('Mira', [`A traveller swore there's a chest ${bearing(best.x, best.z)} of here, about ${Math.round(bd)} paces. It's on your compass now.`]); }
+  if (k === 1 && spend(10)) { P.hp = Math.min(P.maxHp, P.hp + 8); SFX.heart(); heroOneShot('Eat', 1.6); toast('Refreshing!'); }
+}
+function startDummyTrial(v) { if (G.challenge) return; G.challenge = { kind: 'dummy', t: 8, n: 0, v, title: 'Training', text: () => `Hits ${G.challenge.n}/10 · ${Math.max(0, G.challenge.t).toFixed(1)} s` }; toast('Strike!'); }
+function endChallenge(win, msg) {
+  const C = G.challenge; if (!C) return; G.challenge = null; const q = VQ();
+  if (C.beacon) scene.remove(C.beacon); if (C.tg) C.tg.forEach(h => { if (!h.dead) { h.dead = true; scene.remove(h.g); } });
+  toast(msg);
+  if (C.kind === 'race' && win) { const first = !q.raceWon; q.raceWon = 1; q.raceBest = Math.min(q.raceBest || 999, C.t); pay(first ? 100 : 20); if (first) { P.maxSta = Math.min(400, P.maxSta + 20); toast('Max stamina up!'); } }
+  if (C.kind === 'archery') { q.velaBest = Math.max(q.velaBest || 0, C.n); if (win) { const first = !q.velaWon; q.velaWon = 1; pay(first ? 80 : 15); if (first) { G.maxArrows += 10; G.arrows = G.maxArrows; toast('Quiver holds 10 more arrows!'); } } }
+  if (C.kind === 'dummy' && win) { const first = !q.dummyWon; q.dummyWon = 1; pay(first ? 50 : 5); }
+  saveGame();
+}
+function updateChallenge(dt) {
+  const C = G.challenge; if (!C) return;
+  if (C.kind === 'race') { C.t += dt; C.beacon.material.opacity = .25 + Math.sin(G.time0 * 6) * .1;
+    if (!C.leg && Math.hypot(P.pos.x - C.far.x, P.pos.z - C.far.z) < 3) { C.leg = 1; SFX.gem(); C.beacon.position.set(C.from.x, groundH(C.from.x, C.from.z) + 15, C.from.z); C.x = C.from.x; C.z = C.from.z; toast('Now back!'); }
+    else if (C.leg && Math.hypot(P.pos.x - C.from.x, P.pos.z - C.from.z) < 3.5) endChallenge(C.t < 40, `Finished in ${C.t.toFixed(1)} s${C.t < 40 ? '!' : ' · too slow'}`);
+    else if (C.t > 120) endChallenge(false, 'Race abandoned'); }
+  else if (C.kind === 'archery') { C.t -= dt; if (C.n >= 5) endChallenge(true, 'All targets hit!'); else if (C.t <= 0) endChallenge(false, `Time! ${C.n}/5 targets`); }
+  else if (C.kind === 'dummy') { C.t -= dt; if (C.n >= 10) endChallenge(true, '10 hits! Well struck'); else if (C.t <= 0) endChallenge(false, `Time! ${C.n}/10 hits`); }
+}
 function updateVillagers(dt) {
+  updateChallenge(dt);
   for (const v of VILLAGERS) {
     const d = Math.hypot(P.pos.x - v.g.position.x, P.pos.z - v.g.position.z); if (d > 110) continue;
-    if (v.to) { const L = Math.hypot(v.to.x - v.from.x, v.to.z - v.from.z) || 1; v.k += v.dir * dt * 1.2 / L; if (v.k > 1 || v.k < 0) { v.k = clamp(v.k, 0, 1); v.dir *= -1; }
-      const x = lerp(v.from.x, v.to.x, v.k), z = lerp(v.from.z, v.to.z, v.k); v.g.position.set(x, groundH(x, z), z); v.g.rotation.y = Math.atan2((v.to.x - v.from.x) * v.dir, (v.to.z - v.from.z) * v.dir); }
-    if (v.dummy) { if (P.atk > 0 && d < 2.6 && G.time0 - v.lastHit > .35 && Math.abs(angDiff(P.yaw, Math.atan2(v.g.position.x - P.pos.x, v.g.position.z - P.pos.z))) < 1.1) { v.lastHit = G.time0; v.hitN++; v.A.play('Hit_A', { once: true, id: v.hitN, fade: .05 }); SFX.hit(); hitSpark(v.g.position.x, v.g.position.y + 1.3, v.g.position.z, 0xffe0b0, 1.4); v.backT = G.time0 + .7; }
+    if (v.to && !v.talking) { const L = Math.hypot(v.to.x - v.from.x, v.to.z - v.from.z) || 1; v.k += v.dir * dt * 1.2 / L; if (v.k > 1 || v.k < 0) { v.k = clamp(v.k, 0, 1); v.dir *= -1; }
+      const x = lerp(v.from.x, v.to.x, v.k), z = lerp(v.from.z, v.to.z, v.k); v.g.position.set(x, groundH(x, z), z); v.yaw0 = v.g.rotation.y = Math.atan2((v.to.x - v.from.x) * v.dir, (v.to.z - v.from.z) * v.dir); v.inter.x = x; v.inter.z = z; }
+    if (v.dummy) { if (P.atk > 0 && d < 2.6 && G.time0 - v.lastHit > .35 && Math.abs(angDiff(P.yaw, Math.atan2(v.g.position.x - P.pos.x, v.g.position.z - P.pos.z))) < 1.1) { v.lastHit = G.time0; v.hitN++; v.A.play('Hit_A', { once: true, id: v.hitN, fade: .05 }); SFX.hit(); hitSpark(v.g.position.x, v.g.position.y + 1.3, v.g.position.z, 0xffe0b0, 1.4); v.backT = G.time0 + .7; if (G.challenge && G.challenge.kind === 'dummy') G.challenge.n++; }
       else if (v.backT && G.time0 > v.backT) { v.backT = 0; v.A.play('Sword_Block', { fade: .3 }); } }
     v.A.update(dt);
+    if (v.tool) { if (v.tool.userData.hang) hangUpright(v.tool); v.tool.traverse(o => { if (o.userData.flame) o.scale.set(1 + Math.sin(G.time0 * 13) * .12, 1 + Math.sin(G.time0 * 17) * .2, 1); }); }
   }
+  for (const id of ['pip']) { const n = NPCS[id]; if (n && n.model) n.model.traverse(o => { if (o.name === 'tool_lantern') hangUpright(o); }); }
 }
 const questMark = new THREE.Sprite(alertMat); questMark.scale.set(.8, .8, 1); scene.add(questMark);
 
@@ -458,6 +604,7 @@ async function talkMaren() {
 }
 async function talkPip() {
   const q = G.quest;
+  if (q.v && q.v.dov === 1) { await say('Pip', ['A parcel from Dov? Eggs! Not one cracked. Here, courier\'s fee.']); q.v.dov = 2; pay(40); saveGame(); }
   if (!q.pipMet) { q.pipMet = 1; await say('Pip', ['Welcome to <em>Pip\'s Provisions</em>! Arrows, tonics, the finest goods in Meadowrest.', '...Also the only goods in Meadowrest. Times are hard.']); }
   if (q.pip === 0) {
     const k = await say('Pip', ['Say, you look handy with a blade. A band of rattling skeletons raided my cart and ran off with my <em>satchel</em>.', 'They camp in Thornwood, just north of the old watchtower. Get it back and I\'ll pay you well.'], ['I\'ll get it back', 'Maybe later']);
@@ -483,6 +630,9 @@ function drinkPotion() { if (!canAct() || G.potions <= 0) { if (G.potions <= 0) 
 /* ---------- objectives ---------- */
 function objective() {
   const q = G.quest;
+  if (G.challenge) return { title: G.challenge.title, text: G.challenge.text(), x: G.challenge.x, z: G.challenge.z };
+  if (G.hint) { if (Math.hypot(G.hint.x - P.pos.x, G.hint.z - P.pos.z) < 8) G.hint = null; else return G.hint; }
+  if (q.v && q.v.dov === 1 && q.main !== 0) return { title: 'Dov\'s Parcel', text: 'Bring the parcel to Pip', x: NPCSPOTS.pip.x, z: NPCSPOTS.pip.z };
   if (q.main === 0) return { title: 'The Fading Ember', text: 'Speak with Elder Maren', x: NPCSPOTS.maren.x, z: NPCSPOTS.maren.z };
   if (q.main === 1) {
     if (G.trial) return { title: G.trial.s.name, text: G.trial.s.desc, x: G.trial.s.x, z: G.trial.s.z };
@@ -792,12 +942,20 @@ async function fastTravel(p) {
   warpFx('out', P.pos.x, P.pos.y, P.pos.z); HV.warpK = 1; await wait(650); $('#fade').classList.add('white'); await fade(true); const c = p.id === 'village' ? { x: VILLAGE.x - 4, z: VILLAGE.z + 15 } : SH[p.id] ? { x: p.x + 4, z: p.z + 4 } : { x: p.x, z: p.z + 6 };
   teleport(c.x, c.z); CAM.yaw = P.yaw + Math.PI; await wait(250); warpFx('in', P.pos.x, P.pos.y, P.pos.z); HV.warpK = -1; await fade(false); $('#fade').classList.remove('white'); await wait(700); G.cine = false; document.body.classList.remove('cine'); banner(p.n, '', 2); tryLock();
 }
+function drawCompassRose(c, x, y, r) {
+  c.save(); c.translate(x, y); c.fillStyle = 'rgba(246,238,216,.75)'; c.beginPath(); c.arc(0, 0, r * .62, 0, TAU); c.fill(); c.strokeStyle = 'rgba(60,40,20,.7)'; c.lineWidth = 1.5; c.stroke();
+  for (let i = 0; i < 8; i++) { const L = i % 2 ? r * .55 : r, a = i * Math.PI / 4; c.save(); c.rotate(a); c.fillStyle = i === 0 ? '#b8432f' : i % 2 ? '#8a7a5a' : '#3a2a1a'; c.beginPath(); c.moveTo(0, -L); c.lineTo(r * .14, 0); c.lineTo(-r * .14, 0); c.closePath(); c.fill(); c.restore(); }
+  c.font = '800 15px "Alegreya SC",serif'; c.textAlign = 'center'; c.fillStyle = '#3a2a1a'; c.fillText('N', 0, -r - 5); c.restore();
+}
 function drawBigMap() {
   const cv = $('#bigmap'); if (!cv) return; const ctx = cv.getContext('2d'), W = cv.width;
-  ctx.fillStyle = '#7fa8b4'; ctx.fillRect(0, 0, W, W); ctx.drawImage(mapCanvas, 0, 0, W, W); ctx.drawImage(fogCanvas, 0, 0, W, W);
+  ctx.fillStyle = '#7fa8b4'; ctx.fillRect(0, 0, W, W); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(buildBigMap(), 0, 0, W, W); ctx.drawImage(fogCanvas, 0, 0, W, W);
+  ctx.strokeStyle = 'rgba(60,40,20,.85)'; ctx.lineWidth = 6; ctx.strokeRect(3, 3, W - 6, W - 6); ctx.strokeStyle = 'rgba(233,196,106,.8)'; ctx.lineWidth = 1.5; ctx.strokeRect(10, 10, W - 20, W - 20);
+  drawCompassRose(ctx, W - 70, W - 78, 44);
   const toXY = (x, z) => w2m(x, z, W);
-  ctx.font = '700 19px "Alegreya SC",serif'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(30,22,14,.7)';
-  REGIONS.forEach(r => { const fi = Math.floor((r.z + HALF) / (WS / FOGN)) * FOGN + Math.floor((r.x + HALF) / (WS / FOGN)); if (!FOG[fi]) return; const [x, y] = toXY(r.x, r.z); ctx.fillText(r.name, x, y - 18); });
+  ctx.font = '800 21px "Alegreya SC",serif'; ctx.textAlign = 'center'; if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
+  REGIONS.forEach(r => { const fi = Math.floor((r.z + HALF) / (WS / FOGN)) * FOGN + Math.floor((r.x + HALF) / (WS / FOGN)); if (!FOG[fi]) return; const [x, y] = toXY(r.x, r.z); ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(246,238,216,.85)'; ctx.lineWidth = 5; ctx.strokeText(r.name.toUpperCase(), x, y - 18); ctx.fillStyle = 'rgba(52,36,22,.9)'; ctx.fillText(r.name.toUpperCase(), x, y - 18); });
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   mapMarkers(ctx, toXY, 13, () => true);
   const o = objective(); if (o.x !== undefined) { const [x, y] = toXY(o.x, o.z); drawIcon(ctx, 'goal', x, y + 22, 16); }
   const [px, py] = toXY(P.pos.x, P.pos.z); ctx.save(); ctx.translate(px, py); ctx.rotate(-P.yaw + Math.PI); ctx.fillStyle = '#ffd23a'; ctx.strokeStyle = '#14110d'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(9, 10); ctx.lineTo(0, 5); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();

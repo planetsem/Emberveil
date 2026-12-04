@@ -100,7 +100,7 @@ function toonify(root, opts = {}) {
 function cloneModel(key) { const g = ASSET.gltf[key]; if (!g) return null; return THREE.SkeletonUtils.clone(g.scene); }
 function findBone(root, name) { const n2 = THREE.PropertyBinding.sanitizeNodeName(name); let b = null; root.traverse(o => { if (!b && (o.name === name || o.name === n2)) b = o; }); return b; }
 function hideParts(root, names) { root.traverse(o => { if (o.isMesh && names.some(n => o.name.startsWith(n))) o.visible = false; }); }
-function itemModel(key, scale = 1) { const g = ASSET.gltf[key]; if (!g) return new THREE.Group(); const m = g.scene.clone(true); m.scale.setScalar(scale); toonify(m, { ol: .015 }); return m; }
+function itemModel(key, scale = 1) { if (SHIELD_STYLE[key]) { const m = shieldModel(SHIELD_STYLE[key]); m.scale.setScalar(scale); return m; } const g = ASSET.gltf[key]; if (!g) return new THREE.Group(); const m = g.scene.clone(true); m.scale.setScalar(scale); toonify(m, { ol: .015 }); return m; }
 
 /* animator: crossfading state machine on top of AnimationMixer */
 class Animator {

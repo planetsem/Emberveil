@@ -297,19 +297,21 @@ function reflectProj(pr) {
   pr.owner = 'hero'; SFX.parry(); G.hitstop = .08; const s = pr.src; const tgt = s ? new V3(s.x, s.y + s.h * .6, s.z) : pr.pos.clone().sub(pr.vel);
   pr.vel = tgt.sub(pr.pos).normalize().multiplyScalar(26); pr.dmg = 6; pr.reflected = true; spawnBurst(pr.pos.x, pr.pos.y, pr.pos.z, 0xfff2b0, 14, 6, .1);
 }
-const _fw = new V3();
+const _fw = new V3(), _sgA = new V3(), _sgB = new V3();
+/* distance from point c to segment a-b (so fast arrows cannot tunnel through targets) */
+function segDist3(a, b, c) { _sgA.copy(b).sub(a); const L = _sgA.lengthSq(); let t = L ? _sgB.copy(c).sub(a).dot(_sgA) / L : 0; t = clamp(t, 0, 1); return _sgB.copy(a).addScaledVector(_sgA, t).distanceTo(c); }
 function updateProjectiles(dt) {
   for (let i = PROJ.length - 1; i >= 0; i--) {
     const p = PROJ[i]; p.life -= dt;
     if (p.stuck) { if (p.life < 0) { scene.remove(p.mesh); PROJ.splice(i, 1); } continue; }
     if (p.home && p.owner === 'enemy') { const t = _fw.set(P.pos.x, P.pos.y + 1.1, P.pos.z).sub(p.pos).normalize().multiplyScalar(p.vel.length()); p.vel.lerp(t, 1 - Math.exp(-p.home * dt)); }
-    p.vel.y -= p.grav * dt; p.pos.addScaledVector(p.vel, dt); p.mesh.position.copy(p.pos);
+    p.prev = (p.prev || new V3()).copy(p.pos); p.vel.y -= p.grav * dt; p.pos.addScaledVector(p.vel, dt); p.mesh.position.copy(p.pos);
     if (p.kind === 'arrow') p.mesh.lookAt(_fw.copy(p.pos).add(p.vel));
     else { p.mesh.scale.setScalar(1 + Math.sin(G.time0 * 20) * .15); if (Math.random() < .5) PART.spawn({ x: p.pos.x, y: p.pos.y, z: p.pos.z, vx: rand(-1, 1), vy: rand(-1, 1), vz: rand(-1, 1), life: .4, size: .14, col: 0xff8a30, grav: 0 }); }
     let dead = p.life < 0;
     if (p.owner === 'hero') {
       for (const e of ENEMIES) { if (!e.alive) continue; const dy = p.pos.y - (e.y + e.h * .5); if (Math.hypot(p.pos.x - e.x, p.pos.z - e.z) < e.r + .35 && Math.abs(dy) < e.h * .6 + .3) { const l = Math.hypot(p.vel.x, p.vel.z) || 1; hitEnemy(e, p.dmg, p.vel.x / l, p.vel.z / l, p.reflected ? 'reflect' : 'arrow'); dead = true; break; } }
-      if (!dead) for (const h of HITTABLES) { if (h.dead) continue; if (p.pos.distanceTo(_fw.set(h.x, h.y, h.z)) < h.r + .3) { h.onHit(p.dmg, 'arrow'); dead = true; break; } }
+      if (!dead) for (const h of HITTABLES) { if (h.dead) continue; if (segDist3(p.prev, p.pos, _fw.set(h.x, h.y, h.z)) < h.r + .3) { h.onHit(p.dmg, 'arrow'); dead = true; break; } }
     } else if (!P.dead && p.pos.distanceTo(_fw.set(P.pos.x, P.pos.y + 1, P.pos.z)) < .85) {
       const r = hurtHero(p.dmg, p.pos.x - p.vel.x, p.pos.z - p.vel.z);
       if (r === 'parry' && p.reflectable) { reflectProj(p); continue; }

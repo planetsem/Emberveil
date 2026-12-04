@@ -27,7 +27,28 @@ function heroUseModel() {
   m.traverse(o => { if (o.isMesh) o.castShadow = true; });
   HV.on = true;
   HV.anim.play('Idle');
+  if (human) { J.glider.children.forEach(c => c.visible = false); HV.glider = gliderModel(); HV.glider.position.set(0, 2.02, .08); J.glider.position.set(0, 0, 0); J.glider.add(HV.glider); }
   if (human && chest) { HV.tilt.updateMatrixWorld(true); HV.tilt.getWorldQuaternion(_hvq1); _hvv.set(.1, 1.22, -.2); HV.tilt.localToWorld(_hvv); HV.quiver.position.copy(chest.worldToLocal(_hvv)); chest.getWorldQuaternion(_hvq2); _hvq3.setFromEuler(_hve.set(.12, 0, -.5)); HV.quiver.quaternion.copy(_hvq2.invert().multiply(_hvq1).multiply(_hvq3)); HV.quiverFixed = true; }
+}
+/* two-bone IK: put a hand on a world-space target, elbow bending toward pole */
+const _ik = { a: new V3(), b: new V3(), c: new V3(), t: new V3(), e: new V3(), d: new V3(), p: new V3(), q: new THREE.Quaternion(), w: new THREE.Quaternion(), pw: new THREE.Quaternion() };
+function rotateBoneToward(bone, from, to) {
+  const v1 = _ik.d.copy(from).normalize(), v2 = _ik.p.copy(to).normalize(); _ik.q.setFromUnitVectors(v1, v2);
+  bone.getWorldQuaternion(_ik.w); _ik.w.premultiply(_ik.q); bone.parent.getWorldQuaternion(_ik.pw); bone.quaternion.copy(_ik.pw.invert().multiply(_ik.w)); bone.updateMatrixWorld(true);
+}
+function solveArm(up, lo, hand, target, pole) {
+  up.updateMatrixWorld(true); const S = up.getWorldPosition(_ik.a), E = lo.getWorldPosition(_ik.b), W = hand.getWorldPosition(_ik.c);
+  const L1 = S.distanceTo(E), L2 = E.distanceTo(W); const T = _ik.t.copy(target); let d = T.distanceTo(S); const maxd = (L1 + L2) * .999; const dir = T.clone().sub(S).normalize(); if (d > maxd) { d = maxd; T.copy(S).addScaledVector(dir, d); }
+  const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - a * a)); const pp = pole.clone().sub(dir.clone().multiplyScalar(pole.dot(dir))).normalize();
+  const Ed = S.clone().addScaledVector(dir, a).addScaledVector(pp, h);
+  rotateBoneToward(up, E.clone().sub(S), Ed.clone().sub(S));
+  const E2 = lo.getWorldPosition(new V3()), W2 = hand.getWorldPosition(new V3()); rotateBoneToward(lo, W2.sub(E2), T.clone().sub(E2));
+}
+function gliderGrip() {
+  if (!HV.human || !HV.glider || !P.gliding) return; const B = HV.model.userData.bones; HV.model.updateMatrixWorld(true);
+  const fwd = new V3(Math.sin(P.yaw), 0, Math.cos(P.yaw)), right = new V3(Math.cos(P.yaw), 0, -Math.sin(P.yaw));
+  for (const [side, sx] of [['r', -1], ['l', 1]]) { const tgt = HV.glider.localToWorld(new V3(sx * .26, 0, 0)); const pole = fwd.clone().multiplyScalar(.25).addScaledVector(right, sx).add(new V3(0, -.35, 0)).normalize();
+    solveArm(B['upperarm_' + side], B['lowerarm_' + side], B['hand_' + side], tgt, pole); }
 }
 const _hvShQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 1.1, 0)), _hvq4 = new THREE.Quaternion();
 const _hvq1 = new THREE.Quaternion(), _hvq2 = new THREE.Quaternion(), _hvq3 = new THREE.Quaternion(), _hvv = new V3(), _hve = new THREE.Euler();
@@ -60,8 +81,9 @@ function heroAnimModel(dt, mlen, sprint) {
   HV.tilt.rotation.x = lerp(HV.tilt.rotation.x, tilt, 1 - Math.exp(-8 * dt));
   if (HV.warpK) { if (HV.warpK > 0) { HV.warpS = Math.max(0, (HV.warpS ?? 1) - dt * 1.6); if (HV.warpS <= 0) HV.warpK = 0; } else { HV.warpS = Math.min(1, (HV.warpS ?? 0) + dt * 1.2); if (HV.warpS >= 1) HV.warpK = 0; } HV.tilt.scale.set(1 + (1 - (HV.warpS ?? 1)) * -.7, 1 + (1 - (HV.warpS ?? 1)) * 1.6, 1 + (1 - (HV.warpS ?? 1)) * -.7); HV.tilt.visible = (HV.warpS ?? 1) > .04; }
   HV.tilt.position.y = P.swim ? (HV.human ? .05 : .35) : 0;
-  HV.sword.visible = !P.aim && !(HV.human && P.swim); HV.bow.visible = P.aim; if (HV.shield && !P.surf) HV.shield.visible = !(G.inv && heavyWeapon()) && !(HV.human && (P.aim || P.swim));
+  HV.sword.visible = !P.aim && !(HV.human && (P.swim || P.gliding)); HV.bow.visible = P.aim; if (HV.shield && !P.surf) HV.shield.visible = !(G.inv && heavyWeapon()) && !(HV.human && (P.aim || P.swim || P.gliding));
   A.update(dt);
+  gliderGrip();
   // keep held/worn items aligned to the body, whatever the bone axes are
   HV.tilt.updateMatrixWorld(true); HV.tilt.getWorldQuaternion(_hvq1);
   if (HV.bow.visible && HV.bow.parent && !HV.bowModelled) { HV.bow.parent.getWorldQuaternion(_hvq2); HV.bow.quaternion.copy(_hvq2.invert().multiply(_hvq1)); }
