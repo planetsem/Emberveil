@@ -34,7 +34,7 @@ function openInventory(tab) {
   if (tab) IV.tab = tab; IV.sel = Math.min(IV.sel, Math.max(0, invEntries(IV.tab).length - 1));
   $('#invs').classList.remove('hidden'); invPreviewDirty = true; renderInv(); SFX.ui();
 }
-function closeInventory() { if (IV.ate) { IV.ate = false; heroOneShot('Eat', 1.7); } IV.open = false; $('#invs').classList.add('hidden'); G.paused = false; SFX.ui(); tryLock(); }
+function closeInventory() { if (IV.ate) { IV.ate = false; heroOneShot('Eat', 1.7); } IV.open = false; $('#invs').classList.add('hidden'); G.paused = false; SFX.ui(); tryLock(true); }
 function renderInv() {
   $('#invTabs').innerHTML = INV_TABS.map(([id, n, ic]) => `<button data-t="${id}" class="${id === IV.tab ? 'on' : ''}" title="${n}"><svg viewBox="0 0 44 44">${ic}</svg><span>${n}</span></button>`).join('');
   $$('#invTabs button').forEach(b => b.onclick = () => { IV.tab = b.dataset.t; IV.sel = 0; SFX.ui(); renderInv(); });
@@ -136,7 +136,7 @@ function openCooking() {
   if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); }
   $('#cook').classList.remove('hidden'); $('#cookRes').innerHTML = ''; renderCook(); SFX.ui();
 }
-function closeCooking() { CK.open = false; $('#cook').classList.add('hidden'); G.paused = false; tryLock(); }
+function closeCooking() { CK.open = false; $('#cook').classList.add('hidden'); G.paused = false; tryLock(true); }
 function renderCook() {
   const I = INV(), avail = Object.keys(I.mats).filter(k => I.mats[k] > 0);
   const left = id => I.mats[id] - CK.pot.filter(x => x === id).length;

@@ -23,7 +23,7 @@ function heroUseModel() {
   HV.sword.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(0xff7a2a); o.material.emissiveIntensity = 0; HV.swordMats.push(o.material); } });
   HV.shield = seatItem(itemModel('shield'), 'shield', m); if (hl) hl.add(HV.shield);
   HV.bow = J.bow.clone(); HV.bow.position.set(0, 0, 0); HV.bow.rotation.set(0, 0, 0); HV.bow.scale.setScalar(1.15); HV.bow.visible = false; if (hr) hr.add(HV.bow);
-  HV.quiver = itemModel('quiver'); if (human) HV.quiver.scale.multiplyScalar(.75); HV.chest = chest; if (chest) chest.add(HV.quiver);
+  HV.quiver = itemModel('quiver'); if (human) HV.quiver.scale.multiplyScalar(.55); HV.chest = chest; if (chest) chest.add(HV.quiver);
   m.traverse(o => { if (o.isMesh) o.castShadow = true; });
   HV.on = true;
   HV.anim.play('Idle');
@@ -78,11 +78,14 @@ function heroAnimModel(dt, mlen, sprint) {
   else if (hs > 2.6) A.play('Running_A', { ts: Math.max(.75, hs / 5.6), fade: .28 });
   else if (hs > .4) A.play('Walking_A', { ts: Math.max(.6, hs / 1.8), fade: .28 });
   else A.play(G.inv && heavyWeapon() ? '2H_Melee_Idle' : 'Idle', { fade: .35 });
+  if (P.plunge) tilt = 2.6; // head-first dive back to the ground
   HV.tilt.rotation.x = lerp(HV.tilt.rotation.x, tilt, 1 - Math.exp(-8 * dt));
   if (HV.warpK) { if (HV.warpK > 0) { HV.warpS = Math.max(0, (HV.warpS ?? 1) - dt * 1.6); if (HV.warpS <= 0) HV.warpK = 0; } else { HV.warpS = Math.min(1, (HV.warpS ?? 0) + dt * 1.2); if (HV.warpS >= 1) HV.warpK = 0; } HV.tilt.scale.set(1 + (1 - (HV.warpS ?? 1)) * -.7, 1 + (1 - (HV.warpS ?? 1)) * 1.6, 1 + (1 - (HV.warpS ?? 1)) * -.7); HV.tilt.visible = (HV.warpS ?? 1) > .04; }
   HV.tilt.position.y = P.swim ? (HV.human ? .05 : .35) : 0;
   HV.sword.visible = !P.aim && !(HV.human && (P.swim || P.gliding)); HV.bow.visible = P.aim; if (HV.shield && !P.surf) HV.shield.visible = !(G.inv && heavyWeapon()) && !(HV.human && (P.aim || P.swim || P.gliding));
   A.update(dt);
+  if (HV.human && HV.model.userData.bones) { const tg = heroLookTarget(); headLook(HV.model, HV.model.userData.bones.Head, tg ? tg.x : 0, tg ? tg.y : 0, tg ? tg.z : 0, !!tg, dt, .95); }
+  { const yr = angDiff(HV.lastYaw ?? P.yaw, P.yaw) / Math.max(dt, 1e-3); HV.lastYaw = P.yaw; const want = P.onGround && !P.swim && !P.climb && P.atk === 0 && P.roll <= 0 ? clamp(-yr * hs * .011, -.2, .2) : 0; HV.tilt.rotation.z = lerp(HV.tilt.rotation.z, want, 1 - Math.exp(-6 * dt)); }
   gliderGrip();
   // keep held/worn items aligned to the body, whatever the bone axes are
   HV.tilt.updateMatrixWorld(true); HV.tilt.getWorldQuaternion(_hvq1);
@@ -93,6 +96,18 @@ function heroAnimModel(dt, mlen, sprint) {
   const blink = P.iframe > 0 && P.hurtT > -.55 && P.roll <= 0 && P.spin <= 0 && !P.dead;
   hero.visible = !blink || Math.floor(G.time0 * 18) % 2 === 0;
   const ci = P.charge > .45 ? .9 + Math.sin(G.time0 * 30) * .3 : P.charge > 0 ? .35 : 0; HV.swordMats.forEach(m => m.emissiveIntensity = ci);
+}
+// what the hero glances at: the locked foe, the thing you can use, or someone nearby
+const _hlt = new THREE.Vector3();
+function heroLookTarget() {
+  if (P.dead || P.aim || P.atk > 0 || P.roll > 0 || P.spin > 0 || P.gliding || P.swim || P.climb || P.state === 'ladder') return null;
+  if (P.lock && P.lock.alive) return _hlt.set(P.lock.x, (P.lock.y ?? P.pos.y) + 1.4, P.lock.z);
+  let best = null, bd = 9;
+  for (const id in NPCS) { const n = NPCS[id], d = Math.hypot(n.g.position.x - P.pos.x, n.g.position.z - P.pos.z); if (d < bd) { bd = d; best = _hlt.set(n.g.position.x, n.g.position.y + 1.55, n.g.position.z); } }
+  for (const v of VILLAGERS) { const d = Math.hypot(v.g.position.x - P.pos.x, v.g.position.z - P.pos.z); if (d < bd) { bd = d; best = _hlt.set(v.g.position.x, v.g.position.y + 1.55, v.g.position.z); } }
+  for (const e of ENEMIES) { if (!e.alive) continue; const d = Math.hypot(e.x - P.pos.x, e.z - P.pos.z); if (d < bd * 1.4 && d < 12) { bd = d / 1.4; best = _hlt.set(e.x, (e.y ?? P.pos.y) + 1.3, e.z); } }
+  if (!best && G.inter) best = _hlt.set(G.inter.x, G.inter.y, G.inter.z);
+  return best;
 }
 function heroOneShot(name, dur = .9) { if (!HV.on) return; HV.oneShot = { name, id: Math.random(), until: G.time0 + dur }; }
 function heroSwordPoints(base, tip) { HV.sword.updateWorldMatrix(true, false); base.copy(HV.baseL); HV.sword.localToWorld(base); tip.copy(HV.tipL); HV.sword.localToWorld(tip); }
