@@ -5222,9 +5222,10 @@ async function plunge() {
 const _swv2 = new V3();
 /* space sky: called at the end of updateSky */
 function starwellSky(dayK) {
-  const k = SPACE.k = smooth(ORRERY.y - 330, ORRERY.y - 90, camera.position.y); if (k <= 0) { if (rain) rain.visible = true; skyU.sk.value = 0; skyU.cA.value = 1; if (camera.near !== .15) { camera.near = .15; camera.updateProjectionMatrix(); } return; }
+  const k = SPACE.k = smooth(ORRERY.y - 330, ORRERY.y - 90, camera.position.y); const hn = clamp((camera.position.y - 60) * .005, .15, 1.5); // high above the ground: a larger near plane keeps the shoreline from z-fighting
+  if (k <= 0) { if (rain) rain.visible = true; skyU.sk.value = 0; skyU.cA.value = 1; if (Math.abs(camera.near - hn) > .01) { camera.near = hn; camera.updateProjectionMatrix(); } return; }
   skyU.top.value.lerp(SP_TOP, k); skyU.hor.value.lerp(SP_HOR, k); skyU.cA.value = 1 - k; skyU.sk.value = k;
-  const nr = lerp(.15, 1.5, k); if (Math.abs(camera.near - nr) > .01) { camera.near = nr; camera.updateProjectionMatrix(); }
+  const nr = Math.max(hn, lerp(.15, 1.5, k)); if (Math.abs(camera.near - nr) > .01) { camera.near = nr; camera.updateProjectionMatrix(); }
   stars.material.opacity = Math.max(stars.material.opacity, k * .5);
   scene.fog.color.lerp(SP_HOR, k); renderer.setClearColor(scene.fog.color); scene.fog.near = lerp(scene.fog.near, 380, k); scene.fog.far = lerp(scene.fog.far, 2400, k);
   hemi.color.lerp(_swc.setRGB(.65, .7, 1), k); sun.intensity = Math.max(sun.intensity, .95 * k); sun.color.lerp(_swc.setRGB(1, .93, .82), k);
