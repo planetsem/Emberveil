@@ -587,7 +587,7 @@ function cullVeg(cx, cz) {
 })();
 
 /* ---------- grass near player (instanced, wind shader, cuttable) ---------- */
-const grassU = { uTime: { value: 0 } };
+const grassU = { uTime: { value: 0 }, uP: { value: new THREE.Vector3(0, -999, 0) } };
 const grassGeo = (() => {
   const g = new THREE.BufferGeometry();
   const pos = [], nor = [];
@@ -603,8 +603,8 @@ const grassGeo = (() => {
 })();
 const grassMat = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
 grassMat.onBeforeCompile = sh => {
-  sh.uniforms.uTime = grassU.uTime;
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;varying float vH;')
+  sh.uniforms.uTime = grassU.uTime; sh.uniforms.uP = grassU.uP;
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;uniform vec3 uP;varying float vH;')
     .replace('#include <begin_vertex>', `#include <begin_vertex>
     vH=position.y;
     #ifdef USE_INSTANCING
@@ -614,7 +614,8 @@ grassMat.onBeforeCompile = sh => {
     #endif
     float hh=position.y*position.y;
     transformed.x+=(sin(uTime*1.7+ip.x*.3+ip.z*.21)*.55+sin(uTime*3.1+ip.z*.9)*.15)*hh*.35;
-    transformed.z+=cos(uTime*1.3+ip.x*.17)*hh*.2;`);
+    transformed.z+=cos(uTime*1.3+ip.x*.17)*hh*.2;
+    vec2 pd=ip.xz-uP.xz;float pl=length(pd);float push=1.-smoothstep(.2,1.5,pl);transformed.xz+=normalize(pd+vec2(.001))*push*hh*.75;transformed.y*=1.-push*.35;`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;')
     .replace(/\( gl_FrontFacing \) \? vLightFront : vLightBack/g, 'vLightFront').replace(/\( gl_FrontFacing \) \? vIndirectFront : vIndirectBack/g, 'vIndirectFront')
     .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb*=mix(.5,1.15,smoothstep(0.,.7,vH));gl_FragColor.rgb+=vec3(.08,.07,0.)*smoothstep(.4,.72,vH);');

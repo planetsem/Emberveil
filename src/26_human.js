@@ -85,6 +85,20 @@ function humanLib() {
 }
 const HUMAN_SCALE = .97;
 /* hand bone for either rig */
+/* turn a character's head toward a point, on top of the current animation pose (axis-agnostic: done in world space) */
+const _hkV = new THREE.Vector3(), _hkQ1 = new THREE.Quaternion(), _hkQ2 = new THREE.Quaternion(), _hkQ3 = new THREE.Quaternion(), _hkE = new THREE.Euler(), _hkY = new THREE.Vector3(0, 1, 0), _hkA = new THREE.Vector3();
+function headLook(m, head, tx, ty, tz, on, dt, maxYaw = 1.1) {
+  if (!head || !head.parent) return; const L = m.userData.look || (m.userData.look = { y: 0, p: 0 });
+  m.getWorldQuaternion(_hkQ1); const by = _hkE.setFromQuaternion(_hkQ1, 'YXZ').y; let wy = 0, wp = 0;
+  if (on) { head.getWorldPosition(_hkV); const dx = tx - _hkV.x, dy = ty - _hkV.y, dz = tz - _hkV.z, a = angDiff(by, Math.atan2(dx, dz));
+    if (Math.abs(a) < 2.1) { wy = clamp(a, -maxYaw, maxYaw); wp = clamp(-Math.atan2(dy, Math.hypot(dx, dz)), -.45, .35); } }
+  const k = 1 - Math.exp(-5 * dt); L.y += (wy - L.y) * k; L.p += (wp - L.p) * k;
+  if (Math.abs(L.y) < .002 && Math.abs(L.p) < .002) return;
+  head.parent.updateWorldMatrix(true, false); head.updateMatrixWorld(); head.getWorldQuaternion(_hkQ2);
+  _hkA.set(Math.cos(by + L.y), 0, -Math.sin(by + L.y));
+  _hkQ3.setFromAxisAngle(_hkY, L.y); _hkQ1.setFromAxisAngle(_hkA, L.p); _hkQ3.premultiply(_hkQ1); _hkQ2.premultiply(_hkQ3);
+  head.parent.getWorldQuaternion(_hkQ1); head.quaternion.copy(_hkQ1.invert().multiply(_hkQ2));
+}
 function handBone(m, side) { return m.userData.bones ? m.userData.bones['hand_' + side] : findBone(m, 'handslot.' + side); }
 /* seat a held item in a UAL hand (blade along the fist axis, shield on the forearm) */
 const ITEM_HELD = .6;

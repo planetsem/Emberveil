@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '1.2', d: '2026-12-04', n: ['Sunlight now streams in warm shafts through trees and over hills, with a softer, film-like colour grade', 'Grass parts around you as you walk through it', 'Livelier characters: the hero glances at people, foes and things you can use and leans into turns; villagers turn their heads to watch you pass'] },
   { v: '1.1', d: '2026-12-04', n: ['Meadowrest rebuilt: timber-framed cottages with pitched tiled roofs, shutters, flower boxes, barrels and hanging lanterns; windows and lanterns glow warmly at night', 'Lusher land: finer grass that now also grows in the village, small wildflowers and a mottled meadow floor', 'Warmer sunlight, a deeper blue sky and less haze in the distance'] },
   { v: '1.0', d: '2026-12-04', n: ['Richer, more vibrant colours and less haze; sharper image with real edge smoothing instead of a blurry filter, and auto resolution no longer drops to a pixelated 50%', 'Weapons, shields and dropped items are now a realistic size', 'Closing the inventory no longer leaves the camera stuck, and the minimap view cone points where you look'] },
   { v: '0.9', d: '2026-12-04', n: ['Every villager can be talked to: trade with Hollis and Wren, get axes from Bram, repairs from Garrick, tales and treasure rumours from Ysolde and Mira, a dance buff from Lira, deliver Dov\'s parcel', 'New challenges: Tobin\'s foot race, Vela\'s archery range and the training mannequin, each with a first-time reward', 'Villagers hold real tools, all shields are newly crafted, the Windsail is a proper canopy you grip with both hands, and the map is repainted with hills, contours and woods'] },
@@ -309,6 +310,7 @@ function updateVillagers(dt) {
     if (v.dummy) { if (P.atk > 0 && d < 2.6 && G.time0 - v.lastHit > .35 && Math.abs(angDiff(P.yaw, Math.atan2(v.g.position.x - P.pos.x, v.g.position.z - P.pos.z))) < 1.1) { v.lastHit = G.time0; v.hitN++; v.A.play('Hit_A', { once: true, id: v.hitN, fade: .05 }); SFX.hit(); hitSpark(v.g.position.x, v.g.position.y + 1.3, v.g.position.z, 0xffe0b0, 1.4); v.backT = G.time0 + .7; if (G.challenge && G.challenge.kind === 'dummy') G.challenge.n++; }
       else if (v.backT && G.time0 > v.backT) { v.backT = 0; v.A.play('Sword_Block', { fade: .3 }); } }
     v.A.update(dt);
+    if (v.m && v.m.userData && v.m.userData.bones && d < 30) headLook(v.m, v.m.userData.bones.Head, P.pos.x, P.pos.y + 1.5, P.pos.z, d < 7 && !v.dummy, dt);
     if (v.tool) { if (v.tool.userData.hang) hangUpright(v.tool); v.tool.traverse(o => { if (o.userData.flame) o.scale.set(1 + Math.sin(G.time0 * 13) * .12, 1 + Math.sin(G.time0 * 17) * .2, 1); }); }
   }
   for (const id of ['pip']) { const n = NPCS[id]; if (n && n.model) n.model.traverse(o => { if (o.name === 'tool_lantern') hangUpright(o); }); }
@@ -737,7 +739,7 @@ function updateWorld(dt) {
   LANTERNS.forEach(L => { if (!L.got) L.lan.rotation.z = Math.sin(t * 1.4 + L.x) * .12; });
   CAMPS.forEach(c => { if (!c.fire) return; c.fire.scale.set(1 + Math.sin(t * 13 + c.x) * .12, 1 + Math.sin(t * 17 + c.z) * .2, 1 + Math.cos(t * 11) * .12); if (Math.random() < dt * 8 && Math.hypot(P.pos.x - c.x, P.pos.z - c.z) < 60) PART.spawn({ x: c.x + rand(-.3, .3), y: c.y + 1, z: c.z + rand(-.3, .3), vx: rand(-.3, .3), vy: rand(1.5, 3), vz: rand(-.3, .3), life: rand(.5, 1), size: .07, col: 0xffb050, grav: 0 }); });
   updateVillagers(dt);
-  for (const id in NPCS) { const n = NPCS[id]; const d = Math.hypot(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z); const want = d < 8 ? angDiff(n.g.rotation.y, Math.atan2(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z)) : 0; n.look = lerp(n.look || 0, clamp(want, -1, 1), 1 - Math.exp(-4 * dt)); if (n.anim) { if (d < 90) n.anim.update(dt); if (n.headBone) n.headBone.rotation.y += n.look * .8; } else { n.head.rotation.y = n.look; n.g.children[0].scale.y = 1 + Math.sin(t * 2 + n.g.position.x) * .015; } }
+  for (const id in NPCS) { const n = NPCS[id]; const d = Math.hypot(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z); const want = d < 8 ? angDiff(n.g.rotation.y, Math.atan2(P.pos.x - n.g.position.x, P.pos.z - n.g.position.z)) : 0; n.look = lerp(n.look || 0, clamp(want, -1, 1), 1 - Math.exp(-4 * dt)); if (n.anim) { if (d < 90) n.anim.update(dt); if (n.headBone) { if (n.model && n.model.userData.bones) headLook(n.model, n.headBone, P.pos.x, P.pos.y + 1.5, P.pos.z, d < 8, dt); else n.headBone.rotation.y += n.look * .8; } } else { n.head.rotation.y = n.look; n.g.children[0].scale.y = 1 + Math.sin(t * 2 + n.g.position.x) * .015; } }
   const showQ = G.quest.main === 0 || G.quest.main === 3 ? NPCS.maren : (G.quest.pip === 2 ? NPCS.pip : null);
   questMark.visible = !!showQ; if (showQ) questMark.position.set(showQ.g.position.x, showQ.g.position.y + 2.5 + Math.sin(t * 3) * .1, showQ.g.position.z);
   updateBlock(dt);
@@ -766,7 +768,7 @@ function updateWorld(dt) {
 
 /* ---------- sky / day-night ---------- */
 const SKYC = { dayTop: C(0x2f78d8), dayHor: C(0xaed0ea), setTop: C(0x4b5fa8), setHor: C(0xffa774), nTop: C(0x060b22), nHor: C(0x1b2846) };
-const _sd = new V3(), _md = new V3();
+const _sd = new V3(), _md = new V3(), _sunS = new V3();
 function updateSky(dt) {
   const h = G.clock % 24, a = (h - 6) / 12 * Math.PI;
   _sd.set(Math.cos(a) * .85, Math.sin(a), .35).normalize(); _md.copy(_sd).negate(); _md.y = Math.abs(_md.y) * .9 + .15; _md.normalize();
@@ -789,6 +791,11 @@ function updateSky(dt) {
   if (glowMesh) { const gk = clamp(1 - dayK * 1.4, 0, 1); nightGlowMat.opacity = gk * .95; glowMesh.visible = gk > .02; }
   scene.fog.near = (isNight() ? 30 : 120) * (1 - wr * .5); scene.fog.far = gfx.view * (isNight() ? .7 : 1.12) * (1 - wr * .45);
   if (bloomPass) { bloomPass.strength = .26 + (1 - dayK) * .3; bloomPass.threshold = .9 - (1 - dayK) * .25; }
+  if (shaftPass) { // light shafts from the sun when it is on screen
+    _sunS.copy(_sd).multiplyScalar(800).add(camera.position).project(camera); const on = _sunS.z < 1 && dayK > .05, edge = on ? 1 - smooth(.55, 1.25, Math.max(Math.abs(_sunS.x), Math.abs(_sunS.y))) : 0;
+    shaftPass.uniforms.sunUV.value.set(_sunS.x * .5 + .5, _sunS.y * .5 + .5); shaftPass.uniforms.asp.value = camera.aspect;
+    shaftPass.uniforms.str.value = edge * (.55 + dusk * .6) * (1 - wr * .8); shaftPass.uniforms.tint.value.setRGB(1, .8 - dusk * .15, .55 - dusk * .2); }
+  if (gradePass) gradePass.uniforms.gt.value = (G.time0 * 7.3) % 100;
   if (gradePass) { gradePass.uniforms.sat.value = 1.22 + G.warm * .06; gradePass.uniforms.warm.value = G.warm + dusk * .5; }
   sky.position.copy(camera.position); stars.position.copy(camera.position);
   return dayK;
@@ -1127,7 +1134,7 @@ function loop(now) {
     const t = G.time0 * .04; camera.position.set(Math.sin(t) * 120, 70, -80 + Math.cos(t) * 120); camera.lookAt(0, 30, -80);
   }
   PART.update(dt); clouds.userData.update(dt);
-  grassU.uTime.value = G.time0; waterU.uTime.value = G.time0;
+  grassU.uTime.value = G.time0; waterU.uTime.value = G.time0; grassU.uP.value.set(P.pos.x, 0, P.onGround || P.swim ? P.pos.z : 1e5);
   if (G.started) rebuildGrass();
   if (G.started || G.cine) updateCamera(rdt);
   const dayK = updateSky(dt);
