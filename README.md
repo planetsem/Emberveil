@@ -32,7 +32,9 @@ bash tools/setup.sh                 # one time: fetch three.js r128 for offline 
 pip install playwright && python -m playwright install chromium
 python3 tests/smoke.py              # full test, or add --quick
 ```
-Open `index.html` in a browser to play. It loads three.js r128 from cdnjs/jsdelivr.
+Play locally with `bash tools/serve.sh` and open http://localhost:8000 (models are fetched over http, so double-clicking `index.html` will not load them). It loads three.js r128 from cdnjs/jsdelivr.
+
+Working with Claude Code: open this folder and read `CLAUDE.md`; slash commands `/ship`, `/bughunt` and `/look` live in `.claude/commands/`.
 
 ## Live version
 Play: https://claude.ai/artifact/PBaotDxo1m8tDTuod62x7c (Claude artifact, slug `b3a352c6-a667-465d-9cbf-dccb4be9d1b3`). See `AGENTS.md` for how the daily improvement agent works.
