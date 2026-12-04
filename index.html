@@ -5188,7 +5188,7 @@ async function plunge() {
   SPACE.ride = true; G.cine = true; P.riding = true; P.plunge = true; P.vel.set(0, 0, 0); document.body.classList.add('cine');
   const dir = _swv.set(P.pos.x - ISLE.x, 0, P.pos.z - ISLE.z); if (dir.lengthSq() < 1) dir.set(0, 0, 1); dir.normalize();
   const D0 = dir.clone(), side = new V3(-D0.z, 0, D0.x), ex = ISLE.x + D0.x * 70, ez = ISLE.z + D0.z * 70, to = new V3(ex, groundH(ex, ez), ez), cam = camera.position.clone();
-  const fireFx = f => { for (let i = 0; i < 3; i++) if (Math.random() < f * 1.3) PART.spawn({ x: P.pos.x + rand(-.6, .6), y: P.pos.y + rand(0, 1.6), z: P.pos.z + rand(-.6, .6), vx: rand(-1, 1), vy: rand(6, 14), vz: rand(-1, 1), life: rand(.3, .8), size: f > .3 ? .32 : .16, col: f > .3 ? (Math.random() < .5 ? 0xff8a2a : 0xffd060) : 0xfff2d0, grav: 0 }); CAM.shake = Math.max(CAM.shake, f * .5); };
+  const fireFx = f => { for (let i = 0; i < 3; i++) if (Math.random() < f * 1.3) PART.spawn({ x: P.pos.x + rand(-.6, .6), y: P.pos.y + rand(0, 1.6), z: P.pos.z + rand(-.6, .6), vx: rand(-1, 1), vy: rand(6, 14), vz: rand(-1, 1), life: rand(.25, .6), size: f > .3 ? .2 : .1, col: f > .3 ? (Math.random() < .5 ? 0xff8a2a : 0xffd060) : 0xfff2d0, grav: 0 }); CAM.shake = Math.max(CAM.shake, f * .5); };
   SFX.glide && SFX.glide();
   // 1: falling away from the Orrery towards the whole planet, which swells up beneath you until the air catches fire
   const from = P.pos.clone(), A = 2.8; let t0 = G.time0; setOrb(true);
@@ -5207,9 +5207,9 @@ async function plunge() {
     const k = Math.min(1, (G.time0 - t0) / D), q = k * k * (1.6 - .6 * k);
     P.pos.set(lerp(top.x, to.x, smooth(0, 1, k)), lerp(top.y, to.y, q), lerp(top.z, to.z, smooth(0, 1, k)));
     fireFx(1 - smooth(.25, .7, k));
-    const want = k < .78 ? _swv2.set(P.pos.x + side.x * 7 - D0.x * 3, P.pos.y - 5, P.pos.z + side.z * 7 - D0.z * 3) : _swv2.set(to.x + side.x * 16 + D0.x * 14, to.y + 9, to.z + side.z * 16 + D0.z * 14);
-    cam.lerp(want, 1 - Math.exp(-(k < .78 ? 6 : 3) * dt)); camera.position.copy(cam); if (CAM.shake > 0) camera.position.x += rand(-1, 1) * CAM.shake * .4;
-    camera.lookAt(P.pos.x, P.pos.y + 1, P.pos.z);
+    const want = k < .78 ? _swv2.set(P.pos.x + side.x * 8 - D0.x * 4, P.pos.y + 5, P.pos.z + side.z * 8 - D0.z * 4) : _swv2.set(to.x + side.x * 16 + D0.x * 14, to.y + 9, to.z + side.z * 16 + D0.z * 14);
+    cam.lerp(want, 1 - Math.exp(-(k < .78 ? 8 : 3) * dt)); camera.position.copy(cam); if (CAM.shake > 0) camera.position.x += rand(-1, 1) * CAM.shake * .4;
+    if (k < .78) camera.lookAt(P.pos.x + D0.x * 6, P.pos.y - 14, P.pos.z + D0.z * 6); else camera.lookAt(P.pos.x, P.pos.y + 1, P.pos.z);
   };
   fd.classList.remove('on'); setTimeout(() => fd.classList.remove('white', 'quick'), 400);
   await untilGame(D);
