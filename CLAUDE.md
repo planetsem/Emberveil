@@ -42,6 +42,9 @@ Slash commands in `.claude/commands/`: `/ship` (build, test, patch notes, commit
 - Headless swiftshader runs the game slowly (game time crawls). Step systems by hand (e.g. call `updateProjectiles(.05)` in a loop) instead of waiting.
 - Test hooks: `window.__ev.teleport(x, z)`, `G.cine = true` + `G.cineCam = () => {...}` for a fixed camera, `revealFog(0,0,2000,true)`, Menu → System → "Unlock everything (test)".
 
+## Unity version (`unity/`)
+A full C# port lives in `unity/` (Unity 2022.3 project, see `unity/README.md`). It is a second version, not the live game; browser changes are not mirrored there automatically. No Unity Editor in the cloud: compile-check the scripts with dotnet against UnityEngine reference DLLs. Same save key and fields.
+
 ## Assets pipeline (only needed for new models)
 `tools/human.mjs` (characters + animations) and `tools/kit.mjs` (nature kit) convert the Quaternius packs with gltf-transform + sharp into `models/*.json`. They expect the unpacked packs in `/home/claude/q`; change the paths at the top if you run them elsewhere. Credits: Quaternius (CC0), KayKit by Kay Lousberg (CC0).
 
