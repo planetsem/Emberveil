@@ -54,7 +54,7 @@ namespace Emberveil
         public static bool MouseHeld(int b) => Input.GetMouseButton(b);
         public static bool MouseDown(int b) => Input.GetMouseButtonDown(b);
         public static bool MouseUp(int b) => Input.GetMouseButtonUp(b);
-        public static Vector2 MouseDelta => new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")) * 20f;
+        public static Vector2 MouseDelta => new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")) * 10f; // default axis sensitivity is 0.1 per pixel
         public static float Wheel => Input.mouseScrollDelta.y;
         public static Vector2 MousePos => Input.mousePosition;
 #endif

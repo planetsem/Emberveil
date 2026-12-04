@@ -18,7 +18,7 @@ namespace Emberveil
             // the world builds its own sun; switch off the default scene light so it does not light everything twice
             foreach (var l in Object.FindObjectsOfType<Light>()) if (l.type == LightType.Directional) l.gameObject.SetActive(false);
             Game.ResetState();
-            var g = GetComponent<Game>() ?? gameObject.AddComponent<Game>();
+            var g = GetComponent<Game>(); if (g == null) g = gameObject.AddComponent<Game>();
             g.Boot();
         }
     }

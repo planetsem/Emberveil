@@ -227,6 +227,7 @@ namespace Emberveil
                 case "player": p.Fill(Paint.Poly(.5f, .06f, .82f, .9f, .5f, .7f, .18f, .9f), C(0xffd23a), O); break;
                 case "enemy": p.Fill(Paint.Circle(.5f, .5f, .3f), C(0xe0483e)); break;
                 case "alert": p.Fill(Paint.Poly(.5f, .06f, .94f, .9f, .06f, .9f), C(0xffd23a), O); p.Fill(Paint.Rect(.46f, .34f, .54f, .66f, .02f), C(0x14110d)); p.Fill(Paint.Circle(.5f, .76f, .05f), C(0x14110d)); break;
+                case "next": p.Fill(Paint.Poly(.15f, .25f, .85f, .25f, .5f, .8f), C(0xe9c46a)); break;
                 case "dot": p.Fill(Paint.Circle(.5f, .5f, .42f), Color.white); break;
                 case "ring": p.Fill(Paint.Ring(.5f, .5f, .42f, .06f), Color.white); break;
                 case "moon": p.Fill(Paint.Circle(.5f, .5f, .36f), C(0xdfe6ff)); p.Cut(Paint.Circle(.66f, .4f, .3f)); break;
@@ -409,7 +410,7 @@ namespace Emberveil
             Panel(new Rect(x, y, w, h), .9f);
             Box(new Rect(x + 18, y - 18, sTitle.CalcSize(new GUIContent(Dialog.who)).x + 30, 36), C(0x3a2814, .95f)); GUI.Label(new Rect(x + 32, y - 16, 400, 34), Dialog.who, sTitle);
             GUI.Label(new Rect(x + 24, y + 26, w - 48, h - 40), Dialog.Current, sRich);
-            if (!Dialog.showOpts && !Dialog.typing) GUI.Label(new Rect(x + w - 44, y + h - 34, 30, 30), "▼", sCenter);
+            if (!Dialog.showOpts && !Dialog.typing) { float b = Mathf.Sin(Time.unscaledTime * 5) * 2; Ic(new Rect(x + w - 40, y + h - 32 + b, 18, 18), "next"); }
             if (Dialog.showOpts && !Dialog.typing)
             {
                 var o = Dialog.opts; float bw = 360, bh = 40, oy = y - 16 - o.Length * (bh + 8);
@@ -474,7 +475,7 @@ namespace Emberveil
         {
             GUILayout.BeginVertical(GUI.skin.box); GUILayout.Label($"<b>{(done ? "<color=#9be36b>" : "<color=#e9c46a>")}{title}</color></b>", sTitle);
             if (desc != null) GUILayout.Label(desc, sSmall);
-            foreach (var s in steps) GUILayout.Label((s.ok ? "<color=#9be36b>✓</color>  " : "○  ") + s.t, sText);
+            foreach (var s in steps) GUILayout.Label(s.ok ? $"<color=#9be36b>{s.t}  (done)</color>" : "-  " + s.t, sText);
             GUILayout.EndVertical(); GUILayout.Space(8);
         }
         static void Quests()

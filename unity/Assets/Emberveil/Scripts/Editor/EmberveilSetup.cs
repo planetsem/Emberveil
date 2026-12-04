@@ -21,14 +21,18 @@ namespace Emberveil.EditorTools
         {
             Directory.CreateDirectory(MATS);
             bool urp = GraphicsSettings.renderPipelineAsset != null;
-            Mat("LitBuiltin", "Standard", m => { m.SetFloat("_Glossiness", .15f); });
-            Mat("LitBuiltinTransparent", "Standard", m => { m.SetFloat("_Mode", 2); m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha); m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha); m.SetInt("_ZWrite", 0); m.EnableKeyword("_ALPHABLEND_ON"); m.renderQueue = 3000; });
+            // these assets also keep the shader variants the game switches on at runtime (instancing, emission,
+            // transparency) from being stripped out of player builds
+            Mat("LitBuiltin", "Standard", m => { m.SetFloat("_Glossiness", .15f); m.enableInstancing = true; });
+            Mat("LitBuiltinEmissive", "Standard", m => { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.black); });
+            Mat("LitBuiltinTransparent", "Standard", m => { m.SetFloat("_Mode", 3); m.SetOverrideTag("RenderType", "Transparent"); m.SetInt("_SrcBlend", (int)BlendMode.One); m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha); m.SetInt("_ZWrite", 0); m.EnableKeyword("_ALPHAPREMULTIPLY_ON"); m.renderQueue = 3000; });
             Mat("UnlitBuiltin", "Unlit/Color", null);
             Mat("Sprite", "Sprites/Default", null);
             Mat("Sky", "Skybox/Procedural", null);
             if (urp)
             {
-                Mat("Lit", "Universal Render Pipeline/Lit", m => m.SetFloat("_Smoothness", .15f));
+                Mat("Lit", "Universal Render Pipeline/Lit", m => { m.SetFloat("_Smoothness", .15f); m.enableInstancing = true; });
+                Mat("LitEmissive", "Universal Render Pipeline/Lit", m => { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.black); });
                 Mat("LitTransparent", "Universal Render Pipeline/Lit", m => { m.SetFloat("_Surface", 1); m.SetFloat("_Blend", 0); m.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha); m.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha); m.SetInt("_ZWrite", 0); m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); m.renderQueue = 3000; });
                 Mat("Unlit", "Universal Render Pipeline/Unlit", null);
             }
