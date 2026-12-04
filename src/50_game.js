@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '1.1', d: '2026-12-04', n: ['Meadowrest rebuilt: timber-framed cottages with pitched tiled roofs, shutters, flower boxes, barrels and hanging lanterns; windows and lanterns glow warmly at night', 'Lusher land: finer grass that now also grows in the village, small wildflowers and a mottled meadow floor', 'Warmer sunlight, a deeper blue sky and less haze in the distance'] },
   { v: '1.0', d: '2026-12-04', n: ['Richer, more vibrant colours and less haze; sharper image with real edge smoothing instead of a blurry filter, and auto resolution no longer drops to a pixelated 50%', 'Weapons, shields and dropped items are now a realistic size', 'Closing the inventory no longer leaves the camera stuck, and the minimap view cone points where you look'] },
   { v: '0.9', d: '2026-12-04', n: ['Every villager can be talked to: trade with Hollis and Wren, get axes from Bram, repairs from Garrick, tales and treasure rumours from Ysolde and Mira, a dance buff from Lira, deliver Dov\'s parcel', 'New challenges: Tobin\'s foot race, Vela\'s archery range and the training mannequin, each with a first-time reward', 'Villagers hold real tools, all shields are newly crafted, the Windsail is a proper canopy you grip with both hands, and the map is repainted with hills, contours and woods'] },
   { v: '0.8', d: '2026-12-04', n: ['Opening the inventory from the menu no longer grabs your mouse cursor, so you can click your items right away', 'Smoother menus and inventory: the paused world behind them is no longer redrawn every frame'] },
@@ -764,7 +765,7 @@ function updateWorld(dt) {
 }
 
 /* ---------- sky / day-night ---------- */
-const SKYC = { dayTop: C(0x3f86d6), dayHor: C(0xb9d6ea), setTop: C(0x4b5fa8), setHor: C(0xffa774), nTop: C(0x060b22), nHor: C(0x1b2846) };
+const SKYC = { dayTop: C(0x2f78d8), dayHor: C(0xaed0ea), setTop: C(0x4b5fa8), setHor: C(0xffa774), nTop: C(0x060b22), nHor: C(0x1b2846) };
 const _sd = new V3(), _md = new V3();
 function updateSky(dt) {
   const h = G.clock % 24, a = (h - 6) / 12 * Math.PI;
@@ -781,11 +782,12 @@ function updateSky(dt) {
   scene.fog.color.copy(hor); renderer.setClearColor(hor);
   const ldir = dayK > .02 ? _sd : _md;
   sun.position.set(P.pos.x + ldir.x * 120, P.pos.y + ldir.y * 120, P.pos.z + ldir.z * 120); sun.target.position.copy(P.pos);
-  sun.intensity = (dayK * .82 + (1 - dayK) * .34) * (1 - wr * .55); sun.color.setRGB(1, .8 + dayK * .15 - dusk * .1, .65 + dayK * .3 - dusk * .2).lerp(C(0x9fb8ff), 1 - dayK);
-  hemi.intensity = .3 + dayK * .2; hemi.color.setRGB(.85 + .15 * dayK, .9 + .1 * dayK, 1); hemi.groundColor.setHex(dayK > .5 ? 0x6b7a4a : 0x2a3040);
-  amb.intensity = .06 + (1 - dayK) * .1; amb.color.setHex(dayK > .5 ? 0xffffff : 0x8aa0ff);
+  sun.intensity = (dayK * 1.05 + (1 - dayK) * .34) * (1 - wr * .55); sun.color.setRGB(1, .8 + dayK * .12 - dusk * .1, .62 + dayK * .22 - dusk * .2).lerp(C(0x9fb8ff), 1 - dayK);
+  hemi.intensity = .3 + dayK * .22; hemi.color.setRGB(.72 + .1 * dayK, .82 + .06 * dayK, 1); hemi.groundColor.setHex(dayK > .5 ? 0x5d6b3a : 0x2a3040);
+  amb.intensity = .03 + (1 - dayK) * .1; amb.color.setHex(dayK > .5 ? 0xffffff : 0x8aa0ff);
   stars.material.opacity = clamp(1 - dayK * 1.6, 0, 1) * .9;
-  scene.fog.near = (isNight() ? 30 : 100) * (1 - wr * .5); scene.fog.far = gfx.view * (isNight() ? .7 : 1) * (1 - wr * .45);
+  if (glowMesh) { const gk = clamp(1 - dayK * 1.4, 0, 1); nightGlowMat.opacity = gk * .95; glowMesh.visible = gk > .02; }
+  scene.fog.near = (isNight() ? 30 : 120) * (1 - wr * .5); scene.fog.far = gfx.view * (isNight() ? .7 : 1.12) * (1 - wr * .45);
   if (bloomPass) { bloomPass.strength = .26 + (1 - dayK) * .3; bloomPass.threshold = .9 - (1 - dayK) * .25; }
   if (gradePass) { gradePass.uniforms.sat.value = 1.22 + G.warm * .06; gradePass.uniforms.warm.value = G.warm + dusk * .5; }
   sky.position.copy(camera.position); stars.position.copy(camera.position);

@@ -140,6 +140,10 @@ terrainMat.onBeforeCompile = sh => {
     float n1=fb(vTW.xz*.09), n2=vn(vTW.xz*.9+n1*3.), n3=vn(vec2(vTW.x*.35,vTW.z*1.6)+n1);
     float slope=1.-vTN.y;
     diffuseColor.rgb*=.86+n1*.2+n2*.08;
+    float gr=smoothstep(.12,.32,diffuseColor.g-diffuseColor.b)*(1.-smoothstep(.15,.4,slope));
+    float n4=vn(vTW.xz*3.1+n2*2.), n5=vn(vTW.xz*.35+7.);
+    diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*mix(vec3(.78,.86,.7),vec3(1.12,1.1,.92),n4*.6+n5*.4),gr*.8);
+    diffuseColor.rgb+=vec3(.05,.045,.0)*smoothstep(.72,.9,vn(vTW.xz*1.7))*gr;
     diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,1.06,.86),smoothstep(.55,.8,n3)*.5*(1.-slope));
     diffuseColor.rgb*=1.-smoothstep(.25,.6,slope)*(.12+.18*step(.5,fract(vTW.y*.7+n2*.6)));`);
 };
@@ -207,7 +211,7 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.Sha
   gl_FragColor=vec4(c,1.);}`
 }));
 sky.renderOrder = -10; scene.add(sky);
-const hemi = new THREE.HemisphereLight(0xd4e4f4, 0x5a5a40, .6); scene.add(hemi);
+const hemi = new THREE.HemisphereLight(0xbcd6f4, 0x5d6b3a, .6); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1d6, 1.0);
 sun.shadow.camera.left = sun.shadow.camera.bottom = -42; sun.shadow.camera.right = sun.shadow.camera.top = 42;
 sun.shadow.camera.near = 1; sun.shadow.camera.far = 260; sun.shadow.bias = -.0006; sun.shadow.normalBias = .03;
@@ -274,20 +278,55 @@ function sg(geo, color, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1)
   if (g.attributes.uv) g.deleteAttribute('uv');
   SB.push(g); return g;
 }
+// warm window and lantern light that shows at night (one extra draw call, faded in updateSky)
+const GLOW = [];
+function sgGlow(geo, x, y, z, rx, ry, rz, sx, sy, sz) { const g = sg(geo, 0xffffff, x, y, z, rx, ry, rz, sx, sy, sz); SB.pop(); GLOW.push(g); return g; }
 const G_BOX = new THREE.BoxGeometry(1, 1, 1), G_CYL = new THREE.CylinderGeometry(1, 1, 1, 10), G_CYL6 = new THREE.CylinderGeometry(1, 1, 1, 6), G_CONE4 = new THREE.ConeGeometry(1, 1, 4), G_CONE = new THREE.ConeGeometry(1, 1, 10), G_SPH = new THREE.SphereGeometry(1, 10, 8), G_DOD = new THREE.DodecahedronGeometry(1, 0);
 const STONE = 0xb8b0a0, STONE2 = 0x9d9586, DARK = 0x4c4652, WOOD = 0x8a5a3b, WOOD2 = 0x6b4329, ROOF = 0xb5503f, ROOF2 = 0x4f6f94, PLASTER = 0xf0e3c6, MOSS = 0x6d8f45;
 
 /* ---------- builders ---------- */
+const G_TRI = new THREE.CylinderGeometry(1, 1, 1, 3).rotateX(-Math.PI / 2).rotateY(Math.PI / 2); // triangle in z-y, length along x
+const SHUTTER = [0x4f6b46, 0x3f5d7a, 0x7a4a36];
 function house(x, z, rot, w = 7, d = 6, roof = ROOF) {
-  const y = groundH(x, z) - .4, cs = Math.cos(rot), sn = Math.sin(rot);
+  const y = groundH(x, z) - .4, cs = Math.cos(rot), sn = Math.sin(rot), WH = 4.2;
   const L = (lx, lz) => [x + lx * cs + lz * sn, z - lx * sn + lz * cs];
-  sg(G_BOX, STONE2, x, y + .6, z, 0, rot, 0, w + .3, 1.2, d + .3);
-  sg(G_BOX, PLASTER, x, y + 2.6, z, 0, rot, 0, w, 3, d);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const [px, pz] = L(sx * w / 2, sz * d / 2); sg(G_BOX, WOOD2, px, y + 2.6, pz, 0, rot, 0, .4, 3.2, .4); }
-  const [rx, rz] = L(0, 0); sg(G_CONE4, roof, rx, y + 5.6, rz, 0, rot + Math.PI / 4, 0, w * .82, 3.2, d * .82);
-  const [dx, dz] = L(0, d / 2 + .01); sg(G_BOX, WOOD2, dx, y + 2.1, dz, 0, rot, 0, 1.3, 2.2, .2);
-  for (const sx of [-1, 1]) { const [wx, wz] = L(sx * w * .3, d / 2 + .02); sg(G_BOX, 0x3a5a7a, wx, y + 3, wz, 0, rot, 0, .9, .8, .1); sg(G_BOX, WOOD, wx, y + 2.55, wz + 0, 0, rot, 0, 1.1, .15, .25); }
-  const [cx, cz] = L(w * .25, -d * .2); sg(G_BOX, STONE2, cx, y + 6.4, cz, 0, rot, 0, .8, 2.4, .8);
+  const at = (geo, col, lx, ly, lz, rx, rz, sx, sy, sz) => { const [px, pz] = L(lx, lz); sg(geo, col, px, y + ly, pz, rx || 0, rot, rz || 0, sx, sy, sz); };
+  const atG = (geo, lx, ly, lz, sx, sy, sz) => { const [px, pz] = L(lx, lz); sgGlow(geo, px, y + ly, pz, 0, rot, 0, sx, sy, sz); };
+  // stone footing, plaster walls, timber frame (sill, head beam, studs and braces)
+  at(G_BOX, STONE2, 0, .6, 0, 0, 0, w + .3, 1.2, d + .3);
+  at(G_BOX, PLASTER, 0, 2.7, 0, 0, 0, w, 3, d);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) at(G_BOX, WOOD2, sx * w / 2, 2.7, sz * d / 2, 0, 0, .34, 3.1, .34);
+  for (const by of [1.3, WH - .1]) { at(G_BOX, WOOD2, 0, by, d / 2 + .02, 0, 0, w + .2, .26, .14); at(G_BOX, WOOD2, 0, by, -d / 2 - .02, 0, 0, w + .2, .26, .14); at(G_BOX, WOOD2, w / 2 + .02, by, 0, 0, 0, .14, .26, d + .2); at(G_BOX, WOOD2, -w / 2 - .02, by, 0, 0, 0, .14, .26, d + .2); }
+  for (const sz of [-1, 1]) { const zz = sz * (d / 2 + .03);
+    for (const sx of [-1, 1]) { at(G_BOX, WOOD2, sx * w * .17, 2.7, zz, 0, 0, .18, 2.7, .1); at(G_BOX, WOOD2, sx * (w / 2 - .75), 2.7, zz, 0, sx * .62, .16, 3.1, .1); } }
+  for (const sx of [-1, 1]) at(G_BOX, WOOD2, sx * (w / 2 + .03), 2.7, 0, 0, 0, .1, 2.7, .18);
+  // gable ends and a pitched roof with overhang
+  const rh = Math.min(2.6, d * .42), dd = d / 2 + .7, sl = Math.hypot(dd, rh), ang = Math.atan2(rh, dd);
+  at(G_TRI, PLASTER, 0, WH + rh / 3, 0, 0, 0, w, rh / 1.5, d / 2 / .866);
+  for (const sz of [-1, 1]) { const g = new THREE.BoxGeometry(w + 1.1, .24, sl).rotateX(sz * ang).translate(0, 0, sz * dd / 2); const [px, pz] = L(0, 0); sg(g, roof, px, y + WH + rh / 2 + .05, pz, 0, rot, 0); }
+  const rd = new THREE.Color(roof).multiplyScalar(.82).getHex(); for (const sz of [-1, 1]) for (let i = 1; i < 6; i++) { const t = i / 6 - .5, g = new THREE.BoxGeometry(w + 1.1, .07, .1).translate(0, .15, t * sl).rotateX(sz * ang).translate(0, 0, sz * dd / 2); const [px, pz] = L(0, 0); sg(g, rd, px, y + WH + rh / 2 + .05, pz, 0, rot, 0); }
+  at(G_BOX, WOOD2, 0, WH + rh + .1, 0, 0, 0, w + 1.2, .22, .3);
+  for (const sx of [-1, 1]) { const g = new THREE.BoxGeometry(.14, .2, sl).rotateX(ang).translate(0, 0, dd / 2); const g2 = new THREE.BoxGeometry(.14, .2, sl).rotateX(-ang).translate(0, 0, -dd / 2); const [px, pz] = L(sx * (w / 2 + .5), 0); sg(g, WOOD2, px, y + WH + rh / 2 + .02, pz, 0, rot, 0); sg(g2, WOOD2, px, y + WH + rh / 2 + .02, pz, 0, rot, 0); }
+  // door with frame, step and lantern
+  at(G_BOX, WOOD2, 0, 2.25, d / 2 + .06, 0, 0, 1.6, 2.5, .14); at(G_BOX, 0x5a3a24, 0, 2.15, d / 2 + .12, 0, 0, 1.2, 2.2, .1);
+  at(G_BOX, STONE, 0, .25, d / 2 + .6, 0, 0, 1.8, .5, 1);
+  at(G_BOX, 0x2c2620, .95, 3.5, d / 2 + .25, 0, 0, .22, .3, .22); at(G_BOX, 0xffc870, .95, 3.48, d / 2 + .25, 0, 0, .16, .2, .16); atG(G_BOX, .95, 3.48, d / 2 + .25, .18, .22, .18);
+  // windows with shutters and flower boxes, front, back and gable sides
+  const sh = SHUTTER[Math.floor(Math.abs(x * 7 + z * 3)) % 3];
+  const win = (lx, lz, side) => { const o = side === 'z' ? [0, 0, .06] : [.06, 0, 0], sx2 = Math.sign(side === 'z' ? lz : lx);
+    const P2 = (a, b) => side === 'z' ? [lx + a, lz + sx2 * b] : [lx + sx2 * b, lz + a];
+    let [qx, qz] = P2(0, o[2] || o[0]); at(G_BOX, 0x2b3b4a, qx, 3, qz, 0, 0, side === 'z' ? .9 : .1, .85, side === 'z' ? .1 : .9);
+    [qx, qz] = P2(0, .09); atG(G_BOX, qx, 3, qz, side === 'z' ? .82 : .04, .76, side === 'z' ? .04 : .82);
+    [qx, qz] = P2(0, .1); at(G_BOX, WOOD, qx, 3, qz, 0, 0, side === 'z' ? 1.05 : .14, .12, side === 'z' ? .14 : 1.05); at(G_BOX, WOOD, qx, 3.48, qz, 0, 0, side === 'z' ? 1.1 : .16, .14, side === 'z' ? .16 : 1.1);
+    for (const t of [-1, 1]) { [qx, qz] = P2(t * .75, .08); at(G_BOX, sh, qx, 3, qz, 0, 0, side === 'z' ? .45 : .08, 1, side === 'z' ? .08 : .45); }
+    [qx, qz] = P2(0, .3); at(G_BOX, WOOD2, qx, 2.42, qz, 0, 0, side === 'z' ? 1.1 : .35, .28, side === 'z' ? .35 : 1.1);
+    for (let i = 0; i < 4; i++) { [qx, qz] = P2(-.4 + i * .27, .3); at(G_SPH, [0xe0503a, 0xf2c84a, 0xb07ad8, 0xf6efe0][(i + Math.floor(Math.abs(x))) % 4], qx, 2.68, qz, 0, 0, .17, .14, .17); } };
+  for (const sx of [-1, 1]) { win(sx * w * .32, d / 2, 'z'); win(sx * w * .26, -d / 2, 'z'); } win(w / 2, 0, 'x'); win(-w / 2, 0, 'x');
+  // chimney through the roof
+  at(G_BOX, STONE2, w * .25, WH + rh * .6 + 1, -d * .18, 0, 0, .8, 3, .8); at(G_BOX, DARK, w * .25, WH + rh * .6 + 2.55, -d * .18, 0, 0, .95, .18, .95);
+  // a barrel and crates by the wall
+  at(G_CYL, 0x7a5233, -w * .38, .95, d / 2 + .55, 0, 0, .38, .9, .38); at(G_CYL, 0x3a3a3a, -w * .38, 1.2, d / 2 + .55, 0, 0, .4, .06, .4);
+  at(G_BOX, WOOD, w / 2 + .5, .95, -d * .2, 0, 0, .8, .7, .8); at(G_BOX, WOOD2, w / 2 + .45, 1.55, -d * .25, 0, 0, .55, .5, .55);
   const hw = Math.abs(w / 2 * cs) + Math.abs(d / 2 * sn), hd = Math.abs(w / 2 * sn) + Math.abs(d / 2 * cs);
   addBox(x - hw, x + hw, z - hd, z + hd); markBuilt(x, z, Math.max(w, d) * .8);
 }
@@ -329,7 +368,7 @@ const NPCSPOTS = {};
   const hy = groundH(V.x - 4, V.z + 12); sg(G_CYL6, STONE2, V.x - 4, hy + .3, V.z + 12, 0, 0, 0, 1.6, .6, 1.6); addCol(V.x - 4, V.z + 12, 1.2, hy + 3);
   // fences, crates, lamp posts
   fence(V.x - 50, V.z + 30, V.x - 34, V.z + 42); fence(V.x + 34, V.z + 40, V.x + 52, V.z + 26); fence(V.x - 54, V.z - 24, V.x - 48, V.z - 40);
-  for (const [lx, lz] of [[8, 20], [-14, -2], [14, -6], [-6, 26], [30, -2], [-30, 4]]) { const x = V.x + lx, z = V.z + lz, y = groundH(x, z); sg(G_BOX, WOOD2, x, y + 1.6, z, 0, 0, 0, .18, 3.2, .18); sg(G_BOX, WOOD2, x + .4, y + 3.1, z, 0, 0, 0, .9, .12, .12); addCol(x, z, .25); }
+  for (const [lx, lz] of [[8, 20], [-14, -2], [14, -6], [-6, 26], [30, -2], [-30, 4]]) { const x = V.x + lx, z = V.z + lz, y = groundH(x, z); sg(G_BOX, WOOD2, x, y + 1.6, z, 0, 0, 0, .18, 3.2, .18); sg(G_BOX, WOOD2, x + .4, y + 3.1, z, 0, 0, 0, .9, .12, .12); sg(G_BOX, WOOD2, x + .22, y + 2.85, z, 0, 0, .8, .08, .5, .08); sg(G_BOX, 0x2c2620, x + .75, y + 2.82, z, 0, 0, 0, .06, .5, .06); sg(G_CYL6, 0x2c2620, x + .75, y + 2.55, z, 0, 0, 0, .2, .08, .2); sg(G_CYL6, 0xffd08a, x + .75, y + 2.32, z, 0, 0, 0, .15, .4, .15); sgGlow(G_CYL6, x + .75, y + 2.32, z, 0, 0, 0, .17, .38, .17); sg(G_CONE, 0x2c2620, x + .75, y + 2.05, z, Math.PI, 0, 0, .2, .14, .2); sg(G_BOX, STONE2, x, y + .15, z, 0, 0, 0, .5, .3, .5); addCol(x, z, .25); }
   // fields
   for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { const x = V.x + 38 + i * 2.2, z = V.z - 40 + j * 3; sg(G_BOX, 0x6f5a3c, x, groundH(x, z) + .05, z, 0, 0, 0, 1.6, .3, 2.6); }
   markBuilt(V.x, V.z, 46);
@@ -451,6 +490,8 @@ for (let iz = 0; iz < TN; iz++) for (let ix = 0; ix < TN; ix++) {
   }
   TYPE[iz * TN + ix] = t;
 }
+const YARD = new Uint8Array(TN * TN); // inside built areas: 1 = building / plaza plot, no grass
+BUILT.forEach(b => { if (b.r < 40) for (let z = b.z - b.r * .7; z <= b.z + b.r * .7; z += TR) for (let x = b.x - b.r * .7; x <= b.x + b.r * .7; x += TR) { const ix = Math.floor((x + HALF) / TR), iz = Math.floor((z + HALF) / TR); if (ix >= 0 && iz >= 0 && ix < TN && iz < TN && Math.hypot(x - b.x, z - b.z) <= b.r * .7) YARD[iz * TN + ix] = 1; } });
 BUILT.forEach(b => { for (let z = b.z - b.r; z <= b.z + b.r; z += TR) for (let x = b.x - b.r; x <= b.x + b.r; x += TR) { if (Math.hypot(x - b.x, z - b.z) > b.r) continue; const ix = Math.floor((x + HALF) / TR), iz = Math.floor((z + HALF) / TR); if (ix >= 0 && iz >= 0 && ix < TN && iz < TN && TYPE[iz * TN + ix] !== 5) TYPE[iz * TN + ix] = 7; } });
 colorTerrain();
 
@@ -551,12 +592,12 @@ const grassGeo = (() => {
   const g = new THREE.BufferGeometry();
   const pos = [], nor = [];
   const blade = (ox, oz, rot, h) => {
-    const c = Math.cos(rot), s = Math.sin(rot), w = .085;
-    const P = (x, y) => [ox + x * c, y, oz + x * s];
-    const v = [P(-w, 0), P(w, 0), P(-w * .6, h * .5), P(w * .6, h * .5), P(0, h)];
+    const c = Math.cos(rot), s = Math.sin(rot), w = .045, lx = Math.cos(rot + 1.57) * h * .18, lz = Math.sin(rot + 1.57) * h * .18;
+    const P = (x, y) => { const k = (y / h) * (y / h); return [ox + x * c + lx * k, y, oz + x * s + lz * k]; };
+    const v = [P(-w, 0), P(w, 0), P(-w * .7, h * .5), P(w * .7, h * .5), P(0, h)];
     [[0, 1, 2], [1, 3, 2], [2, 3, 4]].forEach(t => t.forEach(i => { pos.push(...v[i]); nor.push(0, 1, 0); }));
   };
-  blade(0, 0, 0, .75); blade(.12, .08, 1.1, .6); blade(-.1, .1, 2.2, .68);
+  blade(0, 0, 0, .72); blade(.12, .08, 1.1, .58); blade(-.1, .1, 2.2, .66); blade(.05, -.12, 3.3, .5); blade(-.14, -.05, 4.4, .62); blade(.16, -.1, 5.4, .44);
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   return g;
 })();
@@ -576,11 +617,11 @@ grassMat.onBeforeCompile = sh => {
     transformed.z+=cos(uTime*1.3+ip.x*.17)*hh*.2;`);
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;')
     .replace(/\( gl_FrontFacing \) \? vLightFront : vLightBack/g, 'vLightFront').replace(/\( gl_FrontFacing \) \? vIndirectFront : vIndirectBack/g, 'vIndirectFront')
-    .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb*=mix(.7,1.12,clamp(vH*1.4,0.,1.));gl_FragColor.rgb+=vec3(.07,.06,0.)*smoothstep(.45,.75,vH);');
+    .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb*=mix(.5,1.15,smoothstep(0.,.7,vH));gl_FragColor.rgb+=vec3(.08,.07,0.)*smoothstep(.4,.72,vH);');
 };
 let grass = null, flowers = null, grassC = { x: 1e9, z: 1e9 }, grassIdx = new Map();
 const CUT = new Map(); // key -> time cut
-const flowerGeo = merge([new THREE.CylinderGeometry(.02, .02, .5, 3).translate(0, .25, 0), new THREE.SphereGeometry(.1, 6, 4).translate(0, .52, 0)]);
+const flowerGeo = merge([new THREE.CylinderGeometry(.008, .012, .32, 3).translate(0, .16, 0), ...[0, 1, 2, 3, 4].map(i => new THREE.SphereGeometry(.045, 5, 3).scale(1, .35, .6).translate(.05, .33, 0).rotateY(i / 5 * Math.PI * 2)), new THREE.SphereGeometry(.03, 5, 3).translate(0, .34, 0)]);
 function rebuildGrass(force) {
   const want = gfx.grass;
   if (!grass || grass.userData.cap !== want) {
@@ -601,14 +642,15 @@ function rebuildGrass(force) {
   for (let iz = iz0; iz <= iz1 && n < want; iz++) for (let ix = ix0; ix <= ix1 && n < want; ix++) {
     const hx = hash2(ix, iz), hz = hash2(iz + 999, ix - 77);
     const x = (ix + hx) * sp, z = (iz + hz) * sp; if ((x - cx) ** 2 + (z - cz) ** 2 > R * R) continue;
-    const t = typeAt(x, z); if (t !== 0 && t !== 6) continue;
+    const t = typeAt(x, z); if (t !== 0 && t !== 6 && t !== 7) continue;
+    if (t === 7 && (Math.hypot(x - VILLAGE.x, z - VILLAGE.z) > 46 || YARD[Math.floor((z + HALF) / TR) * TN + Math.floor((x + HALF) / TR)] || roadDist(x, z) < 3)) continue;
     const key = ix + ',' + iz; const ct = CUT.get(key); const cut = ct && now - ct < 90000;
     const y = groundH(x, z); const hv = hash2(ix * 3, iz * 7);
-    if (hv < .09 && fn < flowers.count && !cut && t === 0) {
-      q.setFromAxisAngle(up, hv * 60); m.compose(ps.set(x + .3, y, z + .2), q, sc.set(1, .7 + hv * 4, 1)); flowers.setMatrixAt(fn, m);
+    if (hv < (t === 7 ? .04 : .09) && fn < flowers.count && !cut && t !== 6) {
+      q.setFromAxisAngle(up, hv * 60); m.compose(ps.set(x + .3, y, z + .2), q, sc.set(1, .8 + hv * 3, 1)); flowers.setMatrixAt(fn, m);
       flowers.setColorAt(fn, _c.set([0xfff4d6, 0xf3d34a, 0xb48be0, 0xe65a5a, 0x9fd0ff][Math.floor(hv * 55) % 5])); fn++;
     }
-    const s = cut ? .18 : (t === 6 ? .75 : 1) * (.75 + hv * .7);
+    const s = cut ? .18 : (t === 6 ? .75 : t === 7 ? .5 : 1) * (.75 + hv * .7);
     q.setFromAxisAngle(up, hz * TAU); m.compose(ps.set(x, y - .05, z), q, sc.set(1, s, 1)); grass.setMatrixAt(n, m);
     groundColor(x, z, y, .95, _c2); _c2.multiplyScalar(t === 6 ? .82 : 1.02 + (hx - .5) * .16); grass.setColorAt(n, _c2);
     if (!cut) grassIdx.set(key, { i: n, x, z, y }); n++;
@@ -630,6 +672,8 @@ function cutGrass(x, z, r, arcYaw, arc) {
 }
 
 /* ---------- static batch mesh ---------- */
+const nightGlowMat = new THREE.MeshBasicMaterial({ color: 0xffb860, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, fog: false });
+const glowMesh = (() => { if (!GLOW.length) return null; const g = merge(GLOW); g.computeBoundingSphere(); const m = new THREE.Mesh(g, nightGlowMat); m.renderOrder = 3; scene.add(m); GLOW.length = 0; return m; })();
 const staticMesh = (() => { const g = merge(SB); g.computeBoundingSphere(); const mesh = new THREE.Mesh(g, TOON(0xffffff, { vertexColors: true })); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh); SB.length = 0; return mesh; })();
 
 /* ---------- map image ---------- */
