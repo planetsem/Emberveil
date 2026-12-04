@@ -87,12 +87,13 @@ const HUMAN_SCALE = .97;
 /* hand bone for either rig */
 function handBone(m, side) { return m.userData.bones ? m.userData.bones['hand_' + side] : findBone(m, 'handslot.' + side); }
 /* seat a held item in a UAL hand (blade along the fist axis, shield on the forearm) */
+const ITEM_HELD = .6;
 function seatItem(obj, kind, m) {
   if (!m || !m.userData.bones) return obj;
   if (kind === 'shield') { obj.position.set(0, .06, 0); obj.rotation.set(0, 0, Math.PI / 2); }
   else if (kind === 'xbow') { obj.position.set(0, .06, 0); obj.userData.bodyAlign = true; }
   else if (kind === 'weapon') { obj.position.set(0, .08, 0); obj.rotation.set(Math.PI / 2, 0, 0); }
-  obj.scale.multiplyScalar(.85);
+  obj.scale.multiplyScalar(ITEM_HELD); // the kit's weapons are modelled oversized: a sword ~1 m, a shield ~0.6 m on a 1.8 m hero
   return obj;
 }
 let _zlib = null;

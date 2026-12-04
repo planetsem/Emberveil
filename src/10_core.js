@@ -45,32 +45,41 @@ let autoScale = 1;
 const baseDPR = () => Math.min(window.devicePixelRatio || 1, 2);
 let composer = null, bloomPass = null, gradePass = null;
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, sat: { value: 1.1 }, vig: { value: .38 }, warm: { value: 0 }, expo: { value: 1.15 } },
+  uniforms: { tDiffuse: { value: null }, sat: { value: 1.3 }, con: { value: 1.08 }, vig: { value: .38 }, warm: { value: 0 }, expo: { value: 1.15 } },
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform sampler2D tDiffuse;uniform float sat,vig,warm,expo;varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse;uniform float sat,con,vig,warm,expo;varying vec2 vUv;
   vec3 aces(vec3 x){x*=expo*.6;return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
-  void main(){vec4 c=texture2D(tDiffuse,vUv);c.rgb=aces(c.rgb);float l=dot(c.rgb,vec3(.299,.587,.114));c.rgb=mix(vec3(l),c.rgb,sat);
+  void main(){vec4 c=texture2D(tDiffuse,vUv);c.rgb=aces(c.rgb);float l=dot(c.rgb,vec3(.299,.587,.114));c.rgb=mix(vec3(l),c.rgb,sat);c.rgb=clamp((c.rgb-.5)*con+.5,0.,1.);
   c.rgb+=vec3(.04,.015,-.02)*warm;vec2 d=vUv-.5;c.rgb*=1.-dot(d,d)*vig*1.6;gl_FragColor=c;}`
 };
+let composerKey = '', fxaaPass = null;
+const canMSAA = () => renderer.capabilities.isWebGL2 && !!THREE.WebGLMultisampleRenderTarget;
 function buildComposer() {
-  composer = null; bloomPass = null; gradePass = null; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  composer = null; bloomPass = null; gradePass = null; fxaaPass = null; renderer.toneMapping = THREE.ACESFilmicToneMapping; composerKey = '';
   if (!gfx.bloom && !gfx.aa) return;
   try {
-    const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(sz.x, sz.y, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat });
+    const sz = renderer.getDrawingBufferSize(new THREE.Vector2()), msaa = gfx.aa && canMSAA();
+    const opt = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat };
+    // real multisampling on WebGL2 (sharp edges); FXAA only as the fallback, it smears fine detail
+    let rt; if (msaa) { rt = new THREE.WebGLMultisampleRenderTarget(sz.x, sz.y, opt); rt.samples = 4; } else rt = new THREE.WebGLRenderTarget(sz.x, sz.y, opt);
     renderer.toneMapping = THREE.NoToneMapping; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
     composer = new THREE.EffectComposer(renderer, rt);
     composer.addPass(new THREE.RenderPass(scene, camera));
     if (gfx.bloom) { bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(sz.x / 2, sz.y / 2), .42, .55, .8); composer.addPass(bloomPass); }
     gradePass = new THREE.ShaderPass(GradeShader); composer.addPass(gradePass);
-    if (gfx.aa) { const fx = new THREE.ShaderPass(THREE.FXAAShader); fx.uniforms.resolution.value.set(1 / sz.x, 1 / sz.y); composer.addPass(fx); }
-  } catch (e) { console.warn('composer off', e); composer = null; }
+    if (gfx.aa && !msaa) { fxaaPass = new THREE.ShaderPass(THREE.FXAAShader); fxaaPass.uniforms.resolution.value.set(1 / sz.x, 1 / sz.y); composer.addPass(fxaaPass); }
+    composerKey = gfx.bloom + '|' + gfx.aa;
+  } catch (e) { console.warn('composer off', e); composer = null; renderer.toneMapping = THREE.ACESFilmicToneMapping; }
 }
 function applyRes() {
   renderer.setPixelRatio(baseDPR() * gfx.scale * autoScale);
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  buildComposer();
+  // a size change only resizes the buffers; rebuilding the composer recompiles every material (a long hitch)
+  if (composer && composerKey === gfx.bloom + '|' + gfx.aa) {
+    const sz = renderer.getDrawingBufferSize(new THREE.Vector2()); composer.setSize(sz.x, sz.y);
+    if (fxaaPass) fxaaPass.uniforms.resolution.value.set(1 / sz.x, 1 / sz.y);
+  } else buildComposer();
 }
 function applyGfx() {
   renderer.shadowMap.enabled = gfx.shadows > 0;
@@ -225,6 +234,14 @@ addEventListener('mousemove', e => {
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('wheel', e => { inp.wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
 document.addEventListener('pointerlockchange', () => { pointerLocked = document.pointerLockElement === canvas; fire('lockchange', pointerLocked); });
-let lockFailed = false;
-document.addEventListener('pointerlockerror', () => { lockFailed = true; });
-function tryLock() { if (isTouch || lockFailed || pointerLocked) return; try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { lockFailed = true; }); } catch (e) { lockFailed = true; } }
+// Pointer lock can be refused for a moment (e.g. right after leaving it to open the inventory). Only give up
+// (and fall back to drag-to-look) after several refused clicks in a row; a refused automatic retry never counts.
+let lockFailed = false, lockFails = 0, lockSoft = false, lockReq = 0;
+function lockRefused() { if (!lockReq) return; lockReq = 0; if (lockSoft) { if (typeof toast === 'function') toast('Click to control the camera'); } else if (++lockFails >= 3) lockFailed = true; lockSoft = false; }
+document.addEventListener('pointerlockerror', lockRefused);
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { lockFails = 0; lockSoft = false; lockReq = 0; } });
+function tryLock(soft) {
+  if (isTouch || lockFailed || pointerLocked || !canvas.requestPointerLock) return;
+  lockSoft = !!soft; lockReq = 1;
+  try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { if (!pointerLocked) lockRefused(); }); } catch (e) { lockRefused(); }
+}

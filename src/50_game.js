@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '1.0', d: '2026-12-04', n: ['Richer, more vibrant colours and less haze; sharper image with real edge smoothing instead of a blurry filter, and auto resolution no longer drops to a pixelated 50%', 'Weapons, shields and dropped items are now a realistic size', 'Closing the inventory no longer leaves the camera stuck, and the minimap view cone points where you look'] },
   { v: '0.9', d: '2026-12-04', n: ['Every villager can be talked to: trade with Hollis and Wren, get axes from Bram, repairs from Garrick, tales and treasure rumours from Ysolde and Mira, a dance buff from Lira, deliver Dov\'s parcel', 'New challenges: Tobin\'s foot race, Vela\'s archery range and the training mannequin, each with a first-time reward', 'Villagers hold real tools, all shields are newly crafted, the Windsail is a proper canopy you grip with both hands, and the map is repainted with hills, contours and woods'] },
   { v: '0.8', d: '2026-12-04', n: ['Opening the inventory from the menu no longer grabs your mouse cursor, so you can click your items right away', 'Smoother menus and inventory: the paused world behind them is no longer redrawn every frame'] },
   { v: '0.7', d: '2026-12-03', n: ['Equipped gear now shows bottom-right with durability; switch weapon, shield and bow on the fly with Z, X and C (tap the icons on touch)', 'Attacks lock onto the nearest foe in front of you and step in, and button presses during a swing are remembered so combos always chain', 'Picking up gear with a full pouch swaps it for what you hold; dropped gear keeps its wear; selecting equipped gear no longer unequips it; new bag button on touch'] },
@@ -562,7 +563,7 @@ async function onBossDefeated() {
   const s = G.stats; $('#wstats').innerHTML = `<div><b>${fmtTime(s.play)}</b>played</div><div><b>${s.kills}</b>foes defeated</div><div><b>${s.deaths}</b>falls</div><div><b>${lanternCount()}/15</b>lanterns</div>`;
   $('#win').classList.remove('hidden'); G.paused = true; if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); }
 }
-$('#wcont').onclick = () => { $('#win').classList.add('hidden'); G.paused = false; tryLock(); };
+$('#wcont').onclick = () => { $('#win').classList.add('hidden'); G.paused = false; tryLock(true); };
 const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h}h ${m}m` : `${m}m`; };
 
 /* ---------- NPC talk ---------- */
@@ -723,7 +724,7 @@ $('#revive').onclick = async () => {
   ENEMIES.forEach(e => { if (e.alive && e.state !== 'idle') { e.state = 'return'; e.st = 0; } });
   P.dead = false; P.hp = P.maxHp; P.sta = P.maxSta; P.exhausted = false; P.iframe = 2; cur.rootX = 0; POSE.rootX = 0;
   const c = checkpointPos(); teleport(c.x, c.z); saveGame();
-  warpFx('in', P.pos.x, P.pos.y, P.pos.z, 0xffd08a); HV.warpK = -1; await fade(false); tryLock();
+  warpFx('in', P.pos.x, P.pos.y, P.pos.z, 0xffd08a); HV.warpK = -1; await fade(false); tryLock(true);
 };
 
 /* ---------- world animation ---------- */
@@ -763,7 +764,7 @@ function updateWorld(dt) {
 }
 
 /* ---------- sky / day-night ---------- */
-const SKYC = { dayTop: C(0x3f86d6), dayHor: C(0xcfe3ee), setTop: C(0x4b5fa8), setHor: C(0xffa774), nTop: C(0x060b22), nHor: C(0x1b2846) };
+const SKYC = { dayTop: C(0x3f86d6), dayHor: C(0xb9d6ea), setTop: C(0x4b5fa8), setHor: C(0xffa774), nTop: C(0x060b22), nHor: C(0x1b2846) };
 const _sd = new V3(), _md = new V3();
 function updateSky(dt) {
   const h = G.clock % 24, a = (h - 6) / 12 * Math.PI;
@@ -784,9 +785,9 @@ function updateSky(dt) {
   hemi.intensity = .3 + dayK * .2; hemi.color.setRGB(.85 + .15 * dayK, .9 + .1 * dayK, 1); hemi.groundColor.setHex(dayK > .5 ? 0x6b7a4a : 0x2a3040);
   amb.intensity = .06 + (1 - dayK) * .1; amb.color.setHex(dayK > .5 ? 0xffffff : 0x8aa0ff);
   stars.material.opacity = clamp(1 - dayK * 1.6, 0, 1) * .9;
-  scene.fog.near = (isNight() ? 30 : 60) * (1 - wr * .5); scene.fog.far = gfx.view * (isNight() ? .7 : 1) * (1 - wr * .45);
+  scene.fog.near = (isNight() ? 30 : 100) * (1 - wr * .5); scene.fog.far = gfx.view * (isNight() ? .7 : 1) * (1 - wr * .45);
   if (bloomPass) { bloomPass.strength = .26 + (1 - dayK) * .3; bloomPass.threshold = .9 - (1 - dayK) * .25; }
-  if (gradePass) { gradePass.uniforms.sat.value = 1.06 + G.warm * .06; gradePass.uniforms.warm.value = G.warm + dusk * .5; }
+  if (gradePass) { gradePass.uniforms.sat.value = 1.22 + G.warm * .06; gradePass.uniforms.warm.value = G.warm + dusk * .5; }
   sky.position.copy(camera.position); stars.position.copy(camera.position);
   return dayK;
 }
@@ -873,7 +874,7 @@ function drawMini(o) {
   if (o.x !== undefined) { let [x, y] = toXY(o.x, o.z); const dx = x - W / 2, dy = y - W / 2, d = Math.hypot(dx, dy); if (d > W / 2 - 12) { x = W / 2 + dx / d * (W / 2 - 12); y = W / 2 + dy / d * (W / 2 - 12); } drawIcon(ctx, 'goal', x, y, 13); }
   // camera cone + player
   ctx.translate(W / 2, W / 2);
-  ctx.save(); ctx.rotate(-CAM.yaw + Math.PI); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 46, -Math.PI / 2 - .5, -Math.PI / 2 + .5); ctx.closePath(); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.rotate(-CAM.yaw); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 46, -Math.PI / 2 - .5, -Math.PI / 2 + .5); ctx.closePath(); ctx.fill(); ctx.restore();
   ctx.rotate(-P.yaw + Math.PI); ctx.fillStyle = '#ffd23a'; ctx.strokeStyle = '#14110d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6.5, 7); ctx.lineTo(0, 3.5); ctx.lineTo(-6.5, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.restore();
 }
@@ -887,7 +888,7 @@ function openMenu(tab) {
   if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); }
   $('#menu').classList.remove('hidden'); renderMenu();
 }
-function closeMenu() { $('#menu').classList.add('hidden'); G.paused = false; SFX.ui(); tryLock(); }
+function closeMenu() { $('#menu').classList.add('hidden'); G.paused = false; SFX.ui(); tryLock(true); }
 $('#mclose').onclick = closeMenu;
 function renderMenu() {
   $('#mtabs').innerHTML = TABS.map(([id, n]) => `<button data-t="${id}" class="${id === menuTab ? 'on' : ''}">${n}</button>`).join('');
@@ -941,7 +942,7 @@ function renderMenu() {
 async function fastTravel(p) {
   $('#menu').classList.add('hidden'); G.paused = false; G.cine = true; document.body.classList.add('cine');
   warpFx('out', P.pos.x, P.pos.y, P.pos.z); HV.warpK = 1; await wait(650); $('#fade').classList.add('white'); await fade(true); const c = p.id === 'village' ? { x: VILLAGE.x - 4, z: VILLAGE.z + 15 } : SH[p.id] ? { x: p.x + 4, z: p.z + 4 } : { x: p.x, z: p.z + 6 };
-  teleport(c.x, c.z); CAM.yaw = P.yaw + Math.PI; await wait(250); warpFx('in', P.pos.x, P.pos.y, P.pos.z); HV.warpK = -1; await fade(false); $('#fade').classList.remove('white'); await wait(700); G.cine = false; document.body.classList.remove('cine'); banner(p.n, '', 2); tryLock();
+  teleport(c.x, c.z); CAM.yaw = P.yaw + Math.PI; await wait(250); warpFx('in', P.pos.x, P.pos.y, P.pos.z); HV.warpK = -1; await fade(false); $('#fade').classList.remove('white'); await wait(700); G.cine = false; document.body.classList.remove('cine'); banner(p.n, '', 2); tryLock(true);
 }
 function drawCompassRose(c, x, y, r) {
   c.save(); c.translate(x, y); c.fillStyle = 'rgba(246,238,216,.75)'; c.beginPath(); c.arc(0, 0, r * .62, 0, TAU); c.fill(); c.strokeStyle = 'rgba(60,40,20,.7)'; c.lineWidth = 1.5; c.stroke();
@@ -1104,7 +1105,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   const rdt = Math.min(.05, (now - last) / 1000); last = now;
   fpsAcc += rdt; fpsN++; if (fpsAcc > .5) { fpsShown = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; const f = $('#fps'); f.classList.toggle('hidden', !cfg.fps); if (cfg.fps) f.textContent = `${Math.round(fpsShown)} fps · ${Math.round(gfx.scale * autoScale * 100)}%`;
-    if (cfg.auto && G.started && !G.paused) { autoT++; if (autoT > 3) { if (fpsShown < 40 && autoScale > .5) { autoScale = Math.max(.5, autoScale - .1); applyRes(); autoT = 0; } else if (fpsShown > 57 && autoScale < 1) { autoScale = Math.min(1, autoScale + .05); applyRes(); autoT = 0; } } } }
+    if (cfg.auto && G.started && !G.paused) { autoT++; if (autoT > 3) { if (fpsShown < 34 && autoScale > .75) { autoScale = Math.max(.75, autoScale - .05); applyRes(); autoT = 0; } else if (fpsShown > 57 && autoScale < 1) { autoScale = Math.min(1, autoScale + .05); applyRes(); autoT = 0; } } } }
   G.time0 += rdt; if (inp.atk) inp.atkHeld = (inp.atkHeld || 0) + rdt;
   let dt = rdt;
   if (G.hitstop > 0) { G.hitstop -= rdt; dt *= .06; }

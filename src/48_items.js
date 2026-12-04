@@ -155,9 +155,9 @@ function refreshEquipVisuals() {
 const DROPS = [];
 function dropItem(id, x, z, y, dur) {
   const d = ITEMS[id]; let mesh;
-  if (d.model && ASSET.ready) { mesh = itemModel(d.model); }
+  if (d.model && ASSET.ready) { mesh = itemModel(d.model, ITEM_HELD); }
   else if (d.cat === 'bows') mesh = proceduralBow(d.tint || 0x8a5a35);
-  else mesh = gatherMesh(id);
+  else { mesh = gatherMesh(id); mesh.scale.setScalar(.7); }
   const g = new THREE.Group(); g.add(mesh); mesh.rotation.set(Math.PI / 2, 0, rand(0, TAU));
   const gy = (y ?? groundH(x, z)) + .15; g.position.set(x, gy, z); scene.add(g);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 1.4, 6).translate(0, .7, 0), new THREE.MeshBasicMaterial({ color: d.cat === 'weapons' ? 0xfff0c0 : 0xbfe8ff, transparent: true, opacity: .55, toneMapped: false })); g.add(beam);

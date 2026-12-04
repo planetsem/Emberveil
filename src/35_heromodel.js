@@ -23,7 +23,7 @@ function heroUseModel() {
   HV.sword.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(0xff7a2a); o.material.emissiveIntensity = 0; HV.swordMats.push(o.material); } });
   HV.shield = seatItem(itemModel('shield'), 'shield', m); if (hl) hl.add(HV.shield);
   HV.bow = J.bow.clone(); HV.bow.position.set(0, 0, 0); HV.bow.rotation.set(0, 0, 0); HV.bow.scale.setScalar(1.15); HV.bow.visible = false; if (hr) hr.add(HV.bow);
-  HV.quiver = itemModel('quiver'); if (human) HV.quiver.scale.multiplyScalar(.75); HV.chest = chest; if (chest) chest.add(HV.quiver);
+  HV.quiver = itemModel('quiver'); if (human) HV.quiver.scale.multiplyScalar(.55); HV.chest = chest; if (chest) chest.add(HV.quiver);
   m.traverse(o => { if (o.isMesh) o.castShadow = true; });
   HV.on = true;
   HV.anim.play('Idle');

@@ -443,32 +443,41 @@ let autoScale = 1;
 const baseDPR = () => Math.min(window.devicePixelRatio || 1, 2);
 let composer = null, bloomPass = null, gradePass = null;
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, sat: { value: 1.1 }, vig: { value: .38 }, warm: { value: 0 }, expo: { value: 1.15 } },
+  uniforms: { tDiffuse: { value: null }, sat: { value: 1.3 }, con: { value: 1.08 }, vig: { value: .38 }, warm: { value: 0 }, expo: { value: 1.15 } },
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform sampler2D tDiffuse;uniform float sat,vig,warm,expo;varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse;uniform float sat,con,vig,warm,expo;varying vec2 vUv;
   vec3 aces(vec3 x){x*=expo*.6;return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
-  void main(){vec4 c=texture2D(tDiffuse,vUv);c.rgb=aces(c.rgb);float l=dot(c.rgb,vec3(.299,.587,.114));c.rgb=mix(vec3(l),c.rgb,sat);
+  void main(){vec4 c=texture2D(tDiffuse,vUv);c.rgb=aces(c.rgb);float l=dot(c.rgb,vec3(.299,.587,.114));c.rgb=mix(vec3(l),c.rgb,sat);c.rgb=clamp((c.rgb-.5)*con+.5,0.,1.);
   c.rgb+=vec3(.04,.015,-.02)*warm;vec2 d=vUv-.5;c.rgb*=1.-dot(d,d)*vig*1.6;gl_FragColor=c;}`
 };
+let composerKey = '', fxaaPass = null;
+const canMSAA = () => renderer.capabilities.isWebGL2 && !!THREE.WebGLMultisampleRenderTarget;
 function buildComposer() {
-  composer = null; bloomPass = null; gradePass = null; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  composer = null; bloomPass = null; gradePass = null; fxaaPass = null; renderer.toneMapping = THREE.ACESFilmicToneMapping; composerKey = '';
   if (!gfx.bloom && !gfx.aa) return;
   try {
-    const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(sz.x, sz.y, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat });
+    const sz = renderer.getDrawingBufferSize(new THREE.Vector2()), msaa = gfx.aa && canMSAA();
+    const opt = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat };
+    // real multisampling on WebGL2 (sharp edges); FXAA only as the fallback, it smears fine detail
+    let rt; if (msaa) { rt = new THREE.WebGLMultisampleRenderTarget(sz.x, sz.y, opt); rt.samples = 4; } else rt = new THREE.WebGLRenderTarget(sz.x, sz.y, opt);
     renderer.toneMapping = THREE.NoToneMapping; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
     composer = new THREE.EffectComposer(renderer, rt);
     composer.addPass(new THREE.RenderPass(scene, camera));
     if (gfx.bloom) { bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(sz.x / 2, sz.y / 2), .42, .55, .8); composer.addPass(bloomPass); }
     gradePass = new THREE.ShaderPass(GradeShader); composer.addPass(gradePass);
-    if (gfx.aa) { const fx = new THREE.ShaderPass(THREE.FXAAShader); fx.uniforms.resolution.value.set(1 / sz.x, 1 / sz.y); composer.addPass(fx); }
-  } catch (e) { console.warn('composer off', e); composer = null; }
+    if (gfx.aa && !msaa) { fxaaPass = new THREE.ShaderPass(THREE.FXAAShader); fxaaPass.uniforms.resolution.value.set(1 / sz.x, 1 / sz.y); composer.addPass(fxaaPass); }
+    composerKey = gfx.bloom + '|' + gfx.aa;
+  } catch (e) { console.warn('composer off', e); composer = null; renderer.toneMapping = THREE.ACESFilmicToneMapping; }
 }
 function applyRes() {
   renderer.setPixelRatio(baseDPR() * gfx.scale * autoScale);
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  buildComposer();
+  // a size change only resizes the buffers; rebuilding the composer recompiles every material (a long hitch)
+  if (composer && composerKey === gfx.bloom + '|' + gfx.aa) {
+    const sz = renderer.getDrawingBufferSize(new THREE.Vector2()); composer.setSize(sz.x, sz.y);
+    if (fxaaPass) fxaaPass.uniforms.resolution.value.set(1 / sz.x, 1 / sz.y);
+  } else buildComposer();
 }
 function applyGfx() {
   renderer.shadowMap.enabled = gfx.shadows > 0;
@@ -623,9 +632,17 @@ addEventListener('mousemove', e => {
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('wheel', e => { inp.wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
 document.addEventListener('pointerlockchange', () => { pointerLocked = document.pointerLockElement === canvas; fire('lockchange', pointerLocked); });
-let lockFailed = false;
-document.addEventListener('pointerlockerror', () => { lockFailed = true; });
-function tryLock() { if (isTouch || lockFailed || pointerLocked) return; try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { lockFailed = true; }); } catch (e) { lockFailed = true; } }
+// Pointer lock can be refused for a moment (e.g. right after leaving it to open the inventory). Only give up
+// (and fall back to drag-to-look) after several refused clicks in a row; a refused automatic retry never counts.
+let lockFailed = false, lockFails = 0, lockSoft = false, lockReq = 0;
+function lockRefused() { if (!lockReq) return; lockReq = 0; if (lockSoft) { if (typeof toast === 'function') toast('Click to control the camera'); } else if (++lockFails >= 3) lockFailed = true; lockSoft = false; }
+document.addEventListener('pointerlockerror', lockRefused);
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { lockFails = 0; lockSoft = false; lockReq = 0; } });
+function tryLock(soft) {
+  if (isTouch || lockFailed || pointerLocked || !canvas.requestPointerLock) return;
+  lockSoft = !!soft; lockReq = 1;
+  try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { if (!pointerLocked) lockRefused(); }); } catch (e) { lockRefused(); }
+}
 /* =========================================================
    WORLD: terrain, water, sky, vegetation, structures, collision
    ========================================================= */
@@ -1552,12 +1569,13 @@ const HUMAN_SCALE = .97;
 /* hand bone for either rig */
 function handBone(m, side) { return m.userData.bones ? m.userData.bones['hand_' + side] : findBone(m, 'handslot.' + side); }
 /* seat a held item in a UAL hand (blade along the fist axis, shield on the forearm) */
+const ITEM_HELD = .6;
 function seatItem(obj, kind, m) {
   if (!m || !m.userData.bones) return obj;
   if (kind === 'shield') { obj.position.set(0, .06, 0); obj.rotation.set(0, 0, Math.PI / 2); }
   else if (kind === 'xbow') { obj.position.set(0, .06, 0); obj.userData.bodyAlign = true; }
   else if (kind === 'weapon') { obj.position.set(0, .08, 0); obj.rotation.set(Math.PI / 2, 0, 0); }
-  obj.scale.multiplyScalar(.85);
+  obj.scale.multiplyScalar(ITEM_HELD); // the kit's weapons are modelled oversized: a sword ~1 m, a shield ~0.6 m on a 1.8 m hero
   return obj;
 }
 let _zlib = null;
@@ -2336,7 +2354,7 @@ function heroUseModel() {
   HV.sword.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(0xff7a2a); o.material.emissiveIntensity = 0; HV.swordMats.push(o.material); } });
   HV.shield = seatItem(itemModel('shield'), 'shield', m); if (hl) hl.add(HV.shield);
   HV.bow = J.bow.clone(); HV.bow.position.set(0, 0, 0); HV.bow.rotation.set(0, 0, 0); HV.bow.scale.setScalar(1.15); HV.bow.visible = false; if (hr) hr.add(HV.bow);
-  HV.quiver = itemModel('quiver'); if (human) HV.quiver.scale.multiplyScalar(.75); HV.chest = chest; if (chest) chest.add(HV.quiver);
+  HV.quiver = itemModel('quiver'); if (human) HV.quiver.scale.multiplyScalar(.55); HV.chest = chest; if (chest) chest.add(HV.quiver);
   m.traverse(o => { if (o.isMesh) o.castShadow = true; });
   HV.on = true;
   HV.anim.play('Idle');
@@ -3223,9 +3241,9 @@ function refreshEquipVisuals() {
 const DROPS = [];
 function dropItem(id, x, z, y, dur) {
   const d = ITEMS[id]; let mesh;
-  if (d.model && ASSET.ready) { mesh = itemModel(d.model); }
+  if (d.model && ASSET.ready) { mesh = itemModel(d.model, ITEM_HELD); }
   else if (d.cat === 'bows') mesh = proceduralBow(d.tint || 0x8a5a35);
-  else mesh = gatherMesh(id);
+  else { mesh = gatherMesh(id); mesh.scale.setScalar(.7); }
   const g = new THREE.Group(); g.add(mesh); mesh.rotation.set(Math.PI / 2, 0, rand(0, TAU));
   const gy = (y ?? groundH(x, z)) + .15; g.position.set(x, gy, z); scene.add(g);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 1.4, 6).translate(0, .7, 0), new THREE.MeshBasicMaterial({ color: d.cat === 'weapons' ? 0xfff0c0 : 0xbfe8ff, transparent: true, opacity: .55, toneMapped: false })); g.add(beam);
@@ -3434,7 +3452,7 @@ function openInventory(tab) {
   if (tab) IV.tab = tab; IV.sel = Math.min(IV.sel, Math.max(0, invEntries(IV.tab).length - 1));
   $('#invs').classList.remove('hidden'); invPreviewDirty = true; renderInv(); SFX.ui();
 }
-function closeInventory() { if (IV.ate) { IV.ate = false; heroOneShot('Eat', 1.7); } IV.open = false; $('#invs').classList.add('hidden'); G.paused = false; SFX.ui(); tryLock(); }
+function closeInventory() { if (IV.ate) { IV.ate = false; heroOneShot('Eat', 1.7); } IV.open = false; $('#invs').classList.add('hidden'); G.paused = false; SFX.ui(); tryLock(true); }
 function renderInv() {
   $('#invTabs').innerHTML = INV_TABS.map(([id, n, ic]) => `<button data-t="${id}" class="${id === IV.tab ? 'on' : ''}" title="${n}"><svg viewBox="0 0 44 44">${ic}</svg><span>${n}</span></button>`).join('');
   $$('#invTabs button').forEach(b => b.onclick = () => { IV.tab = b.dataset.t; IV.sel = 0; SFX.ui(); renderInv(); });
@@ -3536,7 +3554,7 @@ function openCooking() {
   if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); }
   $('#cook').classList.remove('hidden'); $('#cookRes').innerHTML = ''; renderCook(); SFX.ui();
 }
-function closeCooking() { CK.open = false; $('#cook').classList.add('hidden'); G.paused = false; tryLock(); }
+function closeCooking() { CK.open = false; $('#cook').classList.add('hidden'); G.paused = false; tryLock(true); }
 function renderCook() {
   const I = INV(), avail = Object.keys(I.mats).filter(k => I.mats[k] > 0);
   const left = id => I.mats[id] - CK.pot.filter(x => x === id).length;
@@ -3565,6 +3583,7 @@ async function doCook() {
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '1.0', d: '2026-12-04', n: ['Richer, more vibrant colours and less haze; sharper image with real edge smoothing instead of a blurry filter, and auto resolution no longer drops to a pixelated 50%', 'Weapons, shields and dropped items are now a realistic size', 'Closing the inventory no longer leaves the camera stuck, and the minimap view cone points where you look'] },
   { v: '0.9', d: '2026-12-04', n: ['Every villager can be talked to: trade with Hollis and Wren, get axes from Bram, repairs from Garrick, tales and treasure rumours from Ysolde and Mira, a dance buff from Lira, deliver Dov\'s parcel', 'New challenges: Tobin\'s foot race, Vela\'s archery range and the training mannequin, each with a first-time reward', 'Villagers hold real tools, all shields are newly crafted, the Windsail is a proper canopy you grip with both hands, and the map is repainted with hills, contours and woods'] },
   { v: '0.8', d: '2026-12-04', n: ['Opening the inventory from the menu no longer grabs your mouse cursor, so you can click your items right away', 'Smoother menus and inventory: the paused world behind them is no longer redrawn every frame'] },
   { v: '0.7', d: '2026-12-03', n: ['Equipped gear now shows bottom-right with durability; switch weapon, shield and bow on the fly with Z, X and C (tap the icons on touch)', 'Attacks lock onto the nearest foe in front of you and step in, and button presses during a swing are remembered so combos always chain', 'Picking up gear with a full pouch swaps it for what you hold; dropped gear keeps its wear; selecting equipped gear no longer unequips it; new bag button on touch'] },
@@ -4124,7 +4143,7 @@ async function onBossDefeated() {
   const s = G.stats; $('#wstats').innerHTML = `<div><b>${fmtTime(s.play)}</b>played</div><div><b>${s.kills}</b>foes defeated</div><div><b>${s.deaths}</b>falls</div><div><b>${lanternCount()}/15</b>lanterns</div>`;
   $('#win').classList.remove('hidden'); G.paused = true; if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); }
 }
-$('#wcont').onclick = () => { $('#win').classList.add('hidden'); G.paused = false; tryLock(); };
+$('#wcont').onclick = () => { $('#win').classList.add('hidden'); G.paused = false; tryLock(true); };
 const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h}h ${m}m` : `${m}m`; };
 
 /* ---------- NPC talk ---------- */
@@ -4285,7 +4304,7 @@ $('#revive').onclick = async () => {
   ENEMIES.forEach(e => { if (e.alive && e.state !== 'idle') { e.state = 'return'; e.st = 0; } });
   P.dead = false; P.hp = P.maxHp; P.sta = P.maxSta; P.exhausted = false; P.iframe = 2; cur.rootX = 0; POSE.rootX = 0;
   const c = checkpointPos(); teleport(c.x, c.z); saveGame();
-  warpFx('in', P.pos.x, P.pos.y, P.pos.z, 0xffd08a); HV.warpK = -1; await fade(false); tryLock();
+  warpFx('in', P.pos.x, P.pos.y, P.pos.z, 0xffd08a); HV.warpK = -1; await fade(false); tryLock(true);
 };
 
 /* ---------- world animation ---------- */
@@ -4325,7 +4344,7 @@ function updateWorld(dt) {
 }
 
 /* ---------- sky / day-night ---------- */
-const SKYC = { dayTop: C(0x3f86d6), dayHor: C(0xcfe3ee), setTop: C(0x4b5fa8), setHor: C(0xffa774), nTop: C(0x060b22), nHor: C(0x1b2846) };
+const SKYC = { dayTop: C(0x3f86d6), dayHor: C(0xb9d6ea), setTop: C(0x4b5fa8), setHor: C(0xffa774), nTop: C(0x060b22), nHor: C(0x1b2846) };
 const _sd = new V3(), _md = new V3();
 function updateSky(dt) {
   const h = G.clock % 24, a = (h - 6) / 12 * Math.PI;
@@ -4346,9 +4365,9 @@ function updateSky(dt) {
   hemi.intensity = .3 + dayK * .2; hemi.color.setRGB(.85 + .15 * dayK, .9 + .1 * dayK, 1); hemi.groundColor.setHex(dayK > .5 ? 0x6b7a4a : 0x2a3040);
   amb.intensity = .06 + (1 - dayK) * .1; amb.color.setHex(dayK > .5 ? 0xffffff : 0x8aa0ff);
   stars.material.opacity = clamp(1 - dayK * 1.6, 0, 1) * .9;
-  scene.fog.near = (isNight() ? 30 : 60) * (1 - wr * .5); scene.fog.far = gfx.view * (isNight() ? .7 : 1) * (1 - wr * .45);
+  scene.fog.near = (isNight() ? 30 : 100) * (1 - wr * .5); scene.fog.far = gfx.view * (isNight() ? .7 : 1) * (1 - wr * .45);
   if (bloomPass) { bloomPass.strength = .26 + (1 - dayK) * .3; bloomPass.threshold = .9 - (1 - dayK) * .25; }
-  if (gradePass) { gradePass.uniforms.sat.value = 1.06 + G.warm * .06; gradePass.uniforms.warm.value = G.warm + dusk * .5; }
+  if (gradePass) { gradePass.uniforms.sat.value = 1.22 + G.warm * .06; gradePass.uniforms.warm.value = G.warm + dusk * .5; }
   sky.position.copy(camera.position); stars.position.copy(camera.position);
   return dayK;
 }
@@ -4435,7 +4454,7 @@ function drawMini(o) {
   if (o.x !== undefined) { let [x, y] = toXY(o.x, o.z); const dx = x - W / 2, dy = y - W / 2, d = Math.hypot(dx, dy); if (d > W / 2 - 12) { x = W / 2 + dx / d * (W / 2 - 12); y = W / 2 + dy / d * (W / 2 - 12); } drawIcon(ctx, 'goal', x, y, 13); }
   // camera cone + player
   ctx.translate(W / 2, W / 2);
-  ctx.save(); ctx.rotate(-CAM.yaw + Math.PI); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 46, -Math.PI / 2 - .5, -Math.PI / 2 + .5); ctx.closePath(); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.rotate(-CAM.yaw); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 46, -Math.PI / 2 - .5, -Math.PI / 2 + .5); ctx.closePath(); ctx.fill(); ctx.restore();
   ctx.rotate(-P.yaw + Math.PI); ctx.fillStyle = '#ffd23a'; ctx.strokeStyle = '#14110d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6.5, 7); ctx.lineTo(0, 3.5); ctx.lineTo(-6.5, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.restore();
 }
@@ -4449,7 +4468,7 @@ function openMenu(tab) {
   if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); }
   $('#menu').classList.remove('hidden'); renderMenu();
 }
-function closeMenu() { $('#menu').classList.add('hidden'); G.paused = false; SFX.ui(); tryLock(); }
+function closeMenu() { $('#menu').classList.add('hidden'); G.paused = false; SFX.ui(); tryLock(true); }
 $('#mclose').onclick = closeMenu;
 function renderMenu() {
   $('#mtabs').innerHTML = TABS.map(([id, n]) => `<button data-t="${id}" class="${id === menuTab ? 'on' : ''}">${n}</button>`).join('');
@@ -4503,7 +4522,7 @@ function renderMenu() {
 async function fastTravel(p) {
   $('#menu').classList.add('hidden'); G.paused = false; G.cine = true; document.body.classList.add('cine');
   warpFx('out', P.pos.x, P.pos.y, P.pos.z); HV.warpK = 1; await wait(650); $('#fade').classList.add('white'); await fade(true); const c = p.id === 'village' ? { x: VILLAGE.x - 4, z: VILLAGE.z + 15 } : SH[p.id] ? { x: p.x + 4, z: p.z + 4 } : { x: p.x, z: p.z + 6 };
-  teleport(c.x, c.z); CAM.yaw = P.yaw + Math.PI; await wait(250); warpFx('in', P.pos.x, P.pos.y, P.pos.z); HV.warpK = -1; await fade(false); $('#fade').classList.remove('white'); await wait(700); G.cine = false; document.body.classList.remove('cine'); banner(p.n, '', 2); tryLock();
+  teleport(c.x, c.z); CAM.yaw = P.yaw + Math.PI; await wait(250); warpFx('in', P.pos.x, P.pos.y, P.pos.z); HV.warpK = -1; await fade(false); $('#fade').classList.remove('white'); await wait(700); G.cine = false; document.body.classList.remove('cine'); banner(p.n, '', 2); tryLock(true);
 }
 function drawCompassRose(c, x, y, r) {
   c.save(); c.translate(x, y); c.fillStyle = 'rgba(246,238,216,.75)'; c.beginPath(); c.arc(0, 0, r * .62, 0, TAU); c.fill(); c.strokeStyle = 'rgba(60,40,20,.7)'; c.lineWidth = 1.5; c.stroke();
@@ -4666,7 +4685,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   const rdt = Math.min(.05, (now - last) / 1000); last = now;
   fpsAcc += rdt; fpsN++; if (fpsAcc > .5) { fpsShown = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; const f = $('#fps'); f.classList.toggle('hidden', !cfg.fps); if (cfg.fps) f.textContent = `${Math.round(fpsShown)} fps · ${Math.round(gfx.scale * autoScale * 100)}%`;
-    if (cfg.auto && G.started && !G.paused) { autoT++; if (autoT > 3) { if (fpsShown < 40 && autoScale > .5) { autoScale = Math.max(.5, autoScale - .1); applyRes(); autoT = 0; } else if (fpsShown > 57 && autoScale < 1) { autoScale = Math.min(1, autoScale + .05); applyRes(); autoT = 0; } } } }
+    if (cfg.auto && G.started && !G.paused) { autoT++; if (autoT > 3) { if (fpsShown < 34 && autoScale > .75) { autoScale = Math.max(.75, autoScale - .05); applyRes(); autoT = 0; } else if (fpsShown > 57 && autoScale < 1) { autoScale = Math.min(1, autoScale + .05); applyRes(); autoT = 0; } } } }
   G.time0 += rdt; if (inp.atk) inp.atkHeld = (inp.atkHeld || 0) + rdt;
   let dt = rdt;
   if (G.hitstop > 0) { G.hitstop -= rdt; dt *= .06; }
