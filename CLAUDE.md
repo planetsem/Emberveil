@@ -42,6 +42,9 @@ Slash commands in `.claude/commands/`: `/ship` (build, test, patch notes, commit
 - Headless swiftshader runs the game slowly (game time crawls). Step systems by hand (e.g. call `updateProjectiles(.05)` in a loop) instead of waiting.
 - Test hooks: `window.__ev.teleport(x, z)`, `G.cine = true` + `G.cineCam = () => {...}` for a fixed camera, `revealFog(0,0,2000,true)`, Menu → System → "Unlock everything (test)".
 
+## Desktop version (`desktop/`)
+`bash tools/desktop.sh` (default `win32`, or `linux`) wraps the built `index.html`, `models/` and `music/` in Electron with three.js and the fonts bundled (offline), and writes `desktop/dist/Emberveil-win64.zip` (contains `Emberveil.exe`). The game is served from `app://emberveil`, so the save in localStorage persists. Too big for git: hand it out as a GitHub release asset.
+
 ## Unity version (`unity/`)
 A full C# port lives in `unity/` (Unity 2022.3 project, see `unity/README.md`). It is a second version, not the live game; browser changes are not mirrored there automatically. No Unity Editor in the cloud: compile-check the scripts with dotnet against UnityEngine reference DLLs. Same save key and fields.
 

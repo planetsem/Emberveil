@@ -1,0 +1,8 @@
+{
+  "name": "emberveil",
+  "productName": "Emberveil",
+  "version": "0.9.0",
+  "description": "Emberveil, an open-world action-adventure",
+  "main": "main.js",
+  "private": true
+}
