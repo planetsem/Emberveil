@@ -233,6 +233,7 @@ const _v = new V3(), _tip = new V3(), _base = new V3();
 const GRAV = 30;
 function updateHero(dt) {
   if (P.riding) { hero.position.copy(P.pos); hero.rotation.y += dt * (P.plunge ? 2.5 : 9); if (HV.on) heroAnimModel(dt, 0, false); return; }
+  if (P.planet && !P.dead) return planetHero(dt);
   if (P.dead && HV.on) { heroAnimModel(dt, 0, false); hero.position.copy(P.pos); return; }
   if (P.dead) { setBase(); POSE.hipsY = .25; POSE.rootX = -1.5; POSE.torsoX = .2; applyPose(dt, 5); hero.position.copy(P.pos); return; }
   P.iframe -= dt; P.hurtT -= dt; P.drawT -= dt; P.staDelay -= dt; P.coyote -= dt;
@@ -468,6 +469,7 @@ function updateCamera(dt) {
   CAM.pitch = clamp(CAM.pitch, -.55, 1.25);
   if (inp.wheel) { CAM.d = clamp(CAM.d + inp.wheel * .8, 3.5, 13); inp.wheel = 0; }
   if (G.cine && G.cineCam) { G.cineCam(dt); return; }
+  if (P.planet) return planetCam(dt);
   if (P.lock && P.lock.alive && !P.aim) {
     const want = Math.atan2(P.pos.x - P.lock.x, P.pos.z - P.lock.z);
     CAM.yaw += angDiff(CAM.yaw, want) * (1 - Math.exp(-5 * dt)); CAM.pitch = lerp(CAM.pitch, .3, 1 - Math.exp(-3 * dt));

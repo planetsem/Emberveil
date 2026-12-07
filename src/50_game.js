@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '1.4', d: '2026-12-07', n: ['Launch stars: get pulled in, charge up and blast across the sky in a new cinematic, with speed lines and a shockwave', 'Three small worlds to visit from the Orrery, each one walkable all the way around; find their Star Shards and meet Sela, the Star-Keeper', 'Starfall Isle is now on the map and you can fast travel there; the Orrery is no longer visible from the ground'] },
   { v: '1.3', d: '2026-12-04', n: ['Starfall Isle rises far out to the east: cross the Starbridge and touch the great fallen star to ride it up to the Starwell Orrery, a star-keepers\' station in space', 'From the Orrery you can see the whole world below as a planet, with clouds and glowing air', 'Fall off the edge and you plunge all the way back down, burning through the sky to Starfall Isle'] },
   { v: '1.2', d: '2026-12-04', n: ['Sunlight now streams in warm shafts through trees and over hills, with a softer, film-like colour grade', 'Grass parts around you as you walk through it', 'Livelier characters: the hero glances at people, foes and things you can use and leans into turns; villagers turn their heads to watch you pass'] },
   { v: '1.1', d: '2026-12-04', n: ['Meadowrest rebuilt: timber-framed cottages with pitched tiled roofs, shutters, flower boxes, barrels and hanging lanterns; windows and lanterns glow warmly at night', 'Lusher land: finer grass that now also grows in the village, small wildflowers and a mottled meadow floor', 'Warmer sunlight, a deeper blue sky and less haze in the distance'] },
@@ -693,11 +694,11 @@ function unlockAll() {
 function saveGame() {
   if (!G.started) return;
   store.set(SAVE, { v: 1, inv: G.inv, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, hp: P.hp, maxHp: P.maxHp, maxSta: P.maxSta, gems: G.gems, arrows: G.arrows, maxArrows: G.maxArrows, potions: G.potions, shards: G.shards, glider: HAS.glider, satchel: G.satchel,
-    quest: G.quest, shrines: G.shrines, towers: G.towers, chests: G.chests, lanterns: G.lanterns, rewards: G.rewards, known: G.known, checkpoint: G.checkpoint, clock: G.clock, day: G.day, stats: G.stats, fog: fogToStr(), bossDone: G.bossDone, warm: G.warm, cuts: null });
+    quest: G.quest, shrines: G.shrines, towers: G.towers, chests: G.chests, lanterns: G.lanterns, rewards: G.rewards, known: G.known, checkpoint: G.checkpoint, clock: G.clock, day: G.day, stats: G.stats, fog: fogToStr(), bossDone: G.bossDone, warm: G.warm, cuts: null, stars: G.stars, orrery: G.orrery || 0 });
 }
 function loadGame(d) {
   P.pos.set(...d.pos); P.yaw = d.yaw; P.maxHp = d.maxHp; P.hp = Math.max(4, d.hp); P.maxSta = d.maxSta; P.sta = P.maxSta;
-  Object.assign(G, { gems: d.gems, arrows: d.arrows, maxArrows: d.maxArrows, potions: d.potions, shards: d.shards, satchel: d.satchel, quest: d.quest, shrines: d.shrines, towers: d.towers, chests: d.chests, lanterns: d.lanterns, rewards: d.rewards || {}, known: d.known || {}, checkpoint: d.checkpoint, clock: d.clock, day: d.day, stats: d.stats, bossDone: d.bossDone, warm: d.warm || 0 });
+  Object.assign(G, { gems: d.gems, arrows: d.arrows, maxArrows: d.maxArrows, potions: d.potions, shards: d.shards, satchel: d.satchel, quest: d.quest, shrines: d.shrines, towers: d.towers, chests: d.chests, lanterns: d.lanterns, rewards: d.rewards || {}, known: d.known || {}, checkpoint: d.checkpoint, clock: d.clock, day: d.day, stats: d.stats, bossDone: d.bossDone, warm: d.warm || 0, stars: d.stars || {}, orrery: d.orrery || 0 });
   HAS.glider = !!d.glider; fogFromStr(d.fog); G.inv = d.inv || newInventory();
   applyWorldState();
 }
@@ -851,7 +852,7 @@ function updateHUD(dt) {
 function nearestInter() {
   if (!canAct() || !P.onGround && !P.swim) return null;
   let best = null, bd = 1e9;
-  for (const it of INTER) { const d = Math.hypot(P.pos.x - it.x, P.pos.z - it.z); if (d > it.r || Math.abs(P.pos.y + 1 - it.y) > 3) continue; const l = it.label(); if (!l) continue; if (d < bd) { bd = d; best = it; } }
+  for (const it of INTER) { const d = it.p3 ? P.pos.distanceTo(it.p3) : Math.hypot(P.pos.x - it.x, P.pos.z - it.z); if (d > it.r || !it.p3 && Math.abs(P.pos.y + 1 - it.y) > 3) continue; const l = it.label(); if (!l) continue; if (d < bd) { bd = d; best = it; } }
   return best;
 }
 async function interact() { if (G.dialog) { if (GETRES) GETRES(); else dlgNext(); return; } const it = G.inter; if (!it || !canAct() || G.script) return; G.script = true; try { await it.act(); } finally { G.script = false; } }
@@ -878,6 +879,7 @@ function drawMini(o) {
   const span = W / sc, k = MAPN / WS, sx = (P.pos.x + HALF - span / 2) * k, sy = (P.pos.z + HALF - span / 2) * k;
   ctx.fillStyle = '#8fb8c4'; ctx.fillRect(0, 0, W, W);
   ctx.drawImage(mapCanvas, sx, sy, span * k, span * k, 0, 0, W, W);
+  drawIsleMini(ctx, W, sc);
   ctx.drawImage(fogCanvas, sx, sy, span * k, span * k, 0, 0, W, W);
   const toXY = (x, z) => [W / 2 + (x - P.pos.x) * sc, W / 2 + (z - P.pos.z) * sc], inV = (x, y) => Math.hypot(x - W / 2, y - W / 2) < W / 2 - 4;
   mapMarkers(ctx, toXY, 9, inV);
@@ -909,7 +911,9 @@ function renderMenu() {
     B.innerHTML = `<canvas id="bigmap" width="900" height="900"></canvas><div class="maplegend"><span><i style="background:#ff8a3d"></i>Shrine</span><span><i style="background:#6fd0ff"></i>Shrine complete</span><span><i style="background:#efe6cf"></i>Watchtower / village</span><span><i style="background:#ffd23a"></i>Objective</span><span>Click a lit tower, finished shrine or the village to fast travel</span></div>`;
     drawBigMap();
     $('#bigmap').onclick = e => {
-      const r = e.target.getBoundingClientRect(), mx = (e.clientX - r.left) / r.width * WS - HALF, mz = (e.clientY - r.top) / r.height * WS - HALF;
+      const r = e.target.getBoundingClientRect(), cx = (e.clientX - r.left) / r.width * e.target.width, cy = (e.clientY - r.top) / r.height * e.target.height;
+      if (isleInsetHit(cx, cy)) { if (!G.known.isle) { toast('You have not been to Starfall Isle yet'); return; } if (G.arenaLock || G.trial) { toast('You cannot travel right now'); return; } fastTravel({ x: ISLE.x - 8, z: ISLE.z, id: 'isle', n: 'Starfall Isle' }); return; }
+      const mx = (e.clientX - r.left) / r.width * WS - HALF, mz = (e.clientY - r.top) / r.height * WS - HALF;
       const pts = [{ x: VILLAGE.x, z: VILLAGE.z, id: 'village', n: 'Meadowrest' }, ...TOWERS.filter(t => G.towers[t.id]).map(t => ({ x: t.x, z: t.z, id: t.id, n: t.name })), ...SHRINES.filter(s => G.shrines[s.id]).map(s => ({ x: s.x, z: s.z, id: s.id, n: s.name }))];
       const p = pts.find(p => Math.hypot(p.x - mx, p.z - mz) < 30); if (!p) return;
       if (G.arenaLock || G.trial) { toast('You cannot travel right now'); return; }
@@ -953,7 +957,7 @@ function renderMenu() {
 async function fastTravel(p) {
   $('#menu').classList.add('hidden'); G.paused = false; G.cine = true; document.body.classList.add('cine');
   warpFx('out', P.pos.x, P.pos.y, P.pos.z); HV.warpK = 1; await wait(650); $('#fade').classList.add('white'); await fade(true); const c = p.id === 'village' ? { x: VILLAGE.x - 4, z: VILLAGE.z + 15 } : SH[p.id] ? { x: p.x + 4, z: p.z + 4 } : { x: p.x, z: p.z + 6 };
-  teleport(c.x, c.z); CAM.yaw = P.yaw + Math.PI; await wait(250); warpFx('in', P.pos.x, P.pos.y, P.pos.z); HV.warpK = -1; await fade(false); $('#fade').classList.remove('white'); await wait(700); G.cine = false; document.body.classList.remove('cine'); banner(p.n, '', 2); tryLock(true);
+  leavePlanet(); teleport(c.x, c.z); CAM.yaw = P.yaw + Math.PI; await wait(250); warpFx('in', P.pos.x, P.pos.y, P.pos.z); HV.warpK = -1; await fade(false); $('#fade').classList.remove('white'); await wait(700); G.cine = false; document.body.classList.remove('cine'); banner(p.n, '', 2); tryLock(true);
 }
 function drawCompassRose(c, x, y, r) {
   c.save(); c.translate(x, y); c.fillStyle = 'rgba(246,238,216,.75)'; c.beginPath(); c.arc(0, 0, r * .62, 0, TAU); c.fill(); c.strokeStyle = 'rgba(60,40,20,.7)'; c.lineWidth = 1.5; c.stroke();
@@ -969,7 +973,7 @@ function drawBigMap() {
   ctx.font = '800 21px "Alegreya SC",serif'; ctx.textAlign = 'center'; if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
   REGIONS.forEach(r => { const fi = Math.floor((r.z + HALF) / (WS / FOGN)) * FOGN + Math.floor((r.x + HALF) / (WS / FOGN)); if (!FOG[fi]) return; const [x, y] = toXY(r.x, r.z); ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(246,238,216,.85)'; ctx.lineWidth = 5; ctx.strokeText(r.name.toUpperCase(), x, y - 18); ctx.fillStyle = 'rgba(52,36,22,.9)'; ctx.fillText(r.name.toUpperCase(), x, y - 18); });
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-  mapMarkers(ctx, toXY, 13, () => true);
+  mapMarkers(ctx, toXY, 13, () => true); drawIsleInset(ctx, W);
   const o = objective(); if (o.x !== undefined) { const [x, y] = toXY(o.x, o.z); drawIcon(ctx, 'goal', x, y + 22, 16); }
   const [px, py] = toXY(P.pos.x, P.pos.z); ctx.save(); ctx.translate(px, py); ctx.rotate(-P.yaw + Math.PI); ctx.fillStyle = '#ffd23a'; ctx.strokeStyle = '#14110d'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(9, 10); ctx.lineTo(0, 5); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
 }

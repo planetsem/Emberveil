@@ -44,7 +44,7 @@ function starMesh(R, hue = 0xffc94a) {
   return grp;
 }
 function animStar(s, t) {
-  const U = s.userData, R = U.R; U.star.rotation.y = Math.sin(t * .7 + U.seed) * .6 + t * .35; U.star.rotation.z = Math.sin(t * .9 + U.seed) * .12; U.star.position.y = Math.sin(t * 1.6 + U.seed) * R * .1;
+  const U = s.userData, R = U.R; U.spin = (U.spin || 0) + (U.boost || 1) * .35 * Math.max(0, t - (U.lt ?? t)); U.lt = t; U.star.rotation.y = Math.sin(t * .7 + U.seed) * .6 + U.spin; U.star.rotation.z = Math.sin(t * .9 + U.seed) * .12; U.star.position.y = Math.sin(t * 1.6 + U.seed) * R * .1;
   const pulse = 1 + Math.sin(t * 2.4 + U.seed) * .06; U.star.scale.setScalar(pulse);
   U.halo.material.opacity = .14 + Math.sin(t * 3.1 + U.seed) * .04; U.rays.material.rotation = t * .12; U.rays2.material.rotation = -t * .2 + 1; U.rays.material.opacity = .19 + Math.sin(t * 1.9) * .05;
   U.rays.scale.setScalar(R * (4.6 + Math.sin(t * 2.1) * .35)); U.rays.position.y = U.rays2.position.y = U.halo.position.y = U.star.position.y;
@@ -108,11 +108,12 @@ function oPavilion(x, z, r) {
   ob('glass', new THREE.SphereGeometry(r - 1, 24, 10, 0, TAU, 0, Math.PI / 2), x, Y + 6.1, z, 0, 0, 0, 1, .55, 1);
   ob('gold', G_O.sph, x, Y + 6.1 + (r - 1) * .55, z, 0, 0, 0, .35, .35, .35);
 }
-const ORR_PODS = [];
+function flushOB() { for (const k in OB) { const g = merge(OB[k]); g.computeBoundingSphere(); const m = new THREE.Mesh(g, OMAT[k]); m.castShadow = k !== 'glass' && k !== 'blue' && k !== 'warm'; m.receiveShadow = true; if (k === 'glass') m.renderOrder = 4; scene.add(m); delete OB[k]; } }
+const ORR_PODS = [], DOCK_ANGS = [0, Math.PI / 2, Math.PI];
 (function buildOrrery() {
   const X = ORRERY.x, Z = ORRERY.z, Y = ORRERY.y, R = 20, D = 46, PR = 8;
   const angs = [Math.PI / 4, Math.PI * 3 / 4, Math.PI * 5 / 4, Math.PI * 7 / 4];
-  oDisk(X, Z, R); oRail(X, Z, R, angs);
+  oDisk(X, Z, R); oRail(X, Z, R, [...angs, ...DOCK_ANGS]);
   // deck inlay: glowing rings and a compass star
   for (const rr of [7, 13.5]) ob('blue', G_O.tor, X, Y + .02, Z, Math.PI / 2, 0, 0, rr, rr, 1.4);
   for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; ob('blue', G_O.box, X + Math.cos(a) * 10.2, Y + .02, Z + Math.sin(a) * 10.2, 0, -a, 0, 6.2, .02, .08); }
@@ -154,10 +155,10 @@ const ORR_PODS = [];
   for (let i = 0; i < 26; i++) { const a = rand(0, TAU), d = rand(1, PR - 1.2); ob(i % 3 ? 'blue' : 'warm', G_O.sph, garden.x + Math.cos(a) * d, Y + .3, garden.z + Math.sin(a) * d, 0, 0, 0, .09, .09, .09); }
   ob('wood', G_O.box, garden.x, Y + .55, garden.z, 0, garden.a, 0, 2.2, .14, .6); for (const s of [-.9, .9]) ob('wood', G_O.box, garden.x + Math.cos(garden.a) * 0 + Math.sin(garden.a) * s, Y + .28, garden.z + Math.cos(garden.a) * s, 0, garden.a, 0, .14, .5, .5);
   // merge everything into one mesh per material
-  for (const k in OB) { const g = merge(OB[k]); g.computeBoundingSphere(); const m = new THREE.Mesh(g, OMAT[k]); m.castShadow = k !== 'glass' && k !== 'blue' && k !== 'warm'; m.receiveShadow = true; if (k === 'glass') m.renderOrder = 4; scene.add(m); }
+  flushOB();
   // planets that slowly circle the station, each with a painted surface and a glowing atmosphere
   const PL = [
-    { r: 30, d: 320, y: 80, sp: .004, tex: 'bands', a: [.95, .6, .35], atm: 0xffb27a, ring: true, name: 'Cindral' },
+    { r: 30, d: 430, y: 60, sp: .004, tex: 'bands', a: [.95, .6, .35], atm: 0xffb27a, ring: true, name: 'Cindral' },
     { r: 10, d: 160, y: -26, sp: .017, tex: 'ocean', atm: 0x7fc8ff },
     { r: 6, d: 115, y: 44, sp: -.024, tex: 'moon', atm: 0xb0b8c8 },
     { r: 13, d: 220, y: 18, sp: .01, tex: 'green', atm: 0x9fe08a, trees: true },
@@ -224,32 +225,6 @@ function updateShooting(dt) {
 
 /* ---------- riding a star ---------- */
 const untilGame = sec => { const t0 = G.time0; return new Promise(r => { const f = () => G.time0 - t0 >= sec ? r() : setTimeout(f, 40); f(); }); };
-async function rideStar(up) {
-  if (SPACE.ride || !G.started) return; SPACE.ride = true;
-  const S = up ? GREAT_STAR.position.clone() : SPACE.stars[0].position.clone(), home = ORR_PODS[0];
-  const T = up ? new V3(ORRERY.x + Math.cos(home.a) * 12, ORRERY.y, ORRERY.z + Math.sin(home.a) * 12) : new V3(ISLE.x - 8, ISLE.top + .5, ISLE.z + 6);
-  const from = P.pos.clone(); P.riding = true; P.onGround = false; P.vel.set(0, 0, 0); G.cine = true; document.body.classList.add('cine');
-  SFX.reveal && SFX.reveal(); const t0 = G.time0, pull = .9, fly = up ? 4.2 : 3.4, cam = camera.position.clone(), side = new V3(Math.cos(home.a + 1.2), 0, Math.sin(home.a + 1.2));
-  const ease = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-  G.cineCam = dt => {
-    const e = G.time0 - t0;
-    if (e < pull) { const k = ease(e / pull); P.pos.lerpVectors(from, S, k); P.pos.y -= .8 * k; }
-    else { const k = Math.min(1, (e - pull) / fly), q = ease(k), sw = Math.sin(k * Math.PI);
-      P.pos.lerpVectors(S, T, q); P.pos.y += sw * (up ? 120 : 60); P.pos.addScaledVector(side, Math.sin(k * 9) * sw * 14); P.pos.x += Math.cos(k * 9) * sw * 10;
-      if (Math.random() < .9) PART.spawn({ x: P.pos.x + rand(-.4, .4), y: P.pos.y + 1 + rand(-.4, .4), z: P.pos.z + rand(-.4, .4), vx: rand(-1, 1), vy: rand(-1, 1), vz: rand(-1, 1), life: rand(.5, 1.1), size: .14, col: Math.random() < .5 ? 0xffe07a : 0xfff6d8, grav: 0 }); }
-    const want = _swv.set(P.pos.x - side.x * 9, P.pos.y + (e < pull ? 4 : -4), P.pos.z - side.z * 9);
-    cam.lerp(want, 1 - Math.exp(-(e < pull ? 2.5 : 4) * dt)); camera.position.copy(cam); camera.lookAt(P.pos.x, P.pos.y + 1, P.pos.z);
-  };
-  if (!up) { await untilGame(pull); const fd = $('#fade'); fd.classList.add('white', 'quick', 'on'); setOrb(false); await wait(140); fd.classList.remove('on'); setTimeout(() => fd.classList.remove('white', 'quick'), 400); await untilGame(fly - .35); }
-  else await untilGame(pull + fly - .35);
-  $('#fade').classList.add('white'); await fade(true);
-  P.riding = false; setOrb(up); P.pos.copy(T).add(_swv.set(0, .1, 0)); P.vel.set(0, 0, 0); P.lastSafe.copy(P.pos); P.fallStart = P.pos.y; P.gliding = false;
-  CAM.tgt.set(P.pos.x, P.pos.y + 1.5, P.pos.z); P.yaw = up ? Math.atan2(ORRERY.x - P.pos.x, ORRERY.z - P.pos.z) : 0; CAM.yaw = P.yaw + Math.PI; CAM.pitch = .2;
-  G.cine = false; G.cineCam = null; document.body.classList.remove('cine'); grassC.x = 1e9; if (up) G.orrery = (G.orrery || 0) + 1;
-  await wait(250); await fade(false); $('#fade').classList.remove('white'); SPACE.ride = false;
-  if (up) banner('The Starwell Orrery', 'Where the star-keepers counted every ember', 3.6); else banner('Starfall Isle', 'Where a fallen star still burns', 3);
-  SFX.chime && SFX.chime(); tryLock(true);
-}
 const _swv = new V3();
 async function readStarLog() {
   await say('Star Log', ['Night four hundred and twelve. The Veil thinned again over the eastern sea. We lit the Heartlight to keep the embers from scattering.',
@@ -275,8 +250,8 @@ function updateStarwell(dt) {
   for (const p of SPACE.planets) { const a = p.ph + t * p.sp; p.g.position.set(ORRERY.x + Math.cos(a) * p.d, ORRERY.y + p.y, ORRERY.z + Math.sin(a) * p.d); p.g.rotation.y += dt * .05; }
   if (SPACE.spark) SPACE.spark.material.opacity = .65 + Math.sin(t * 1.7) * .25;
   // falling off the Orrery without the glider: a plunge all the way back down to the island
-  if (!SPACE.ride && !P.dead && near && !P.gliding && P.fallStart > ISLE.top + 100 && P.pos.y < P.fallStart - 22) plunge();
-  STAR_U.uT.value = t; updateShooting(dt); updateOrb(dt);
+  if (!SPACE.ride && !P.dead && !P.planet && near && !P.gliding && P.fallStart > ISLE.top + 100 && P.pos.y < P.fallStart - 22) plunge();
+  STAR_U.uT.value = t; updateShooting(dt); updateOrb(dt); updateTravel(dt);
   if (SPACE.gal) SPACE.gal.material.opacity = SPACE.k * .9;
 }
 async function plunge() {
@@ -370,8 +345,9 @@ const orbAir = new THREE.Mesh(new THREE.SphereGeometry(ORB.R * 1.06, 96, 64), ne
   fragmentShader: 'uniform vec3 sunD;varying vec3 vW,vV;void main(){float f=max(dot(normalize(vW),-vV),0.);float a=pow(smoothstep(.55,.95,1.-f),2.)*smoothstep(1.,.95,1.-f);float d=.25+.75*smoothstep(-.3,.5,dot(normalize(vW),normalize(sunD)));gl_FragColor=vec4(vec3(.35,.62,1.)*a*1.4*d,a);}', fog: false }));
 const ORB_G = new THREE.Group(); ORB_G.add(orbGlobe, orbAir); ORB_G.position.copy(ORB.base); ORB_G.visible = false; orbGlobe.frustumCulled = orbAir.frustumCulled = false; scene.add(ORB_G);
 function orbLayers() {
-  for (const o of scene.children) { if (o === GREAT_STAR || o === greatBeam) continue;
-    if (!PRE_ORB.has(o) || o.isLight || o === sun.target || o === sky || o === stars || o === hero || o === PART.im) o.traverse(c => c.layers.enable(1)); }
+  const keep = [hemi, sun, sun.target, amb, sky, stars, hero, PART.im, ...SPARKS.map(k => k.s)];
+  for (const o of keep) o.traverse(c => c.layers.enable(1));
+  for (const o of scene.children) if (o.userData.sp) o.traverse(c => c.layers.enable(1));
 }
 function setOrb(on) {
   if (ORB.on === on) return; ORB.on = on; ORB_G.visible = on;
