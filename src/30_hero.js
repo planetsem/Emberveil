@@ -217,15 +217,26 @@ function aimStart() { if (!canAct() || P.swim || P.climb || P.roll > 0 || P.surf
 function aimEnd(shoot = true) {
   if (!P.aim) return; P.aim = false;
   const bd = G.inv ? eqDef('bows') : null;
-  if (shoot && P.aimT > (bd && bd.xbow ? .5 : bd && bd.p >= 3 && !bd.xbow ? .2 : .28) && G.arrows > 0) {
-    G.arrows--; SFX.bow(); if (G.inv) wear('bows', 1);
-    const dir = new V3(); camera.getWorldDirection(dir);
-    const from = new V3(P.pos.x, P.pos.y + 1.45, P.pos.z).addScaledVector(new V3(Math.sin(P.yaw), 0, Math.cos(P.yaw)), .5);
-    const aimPt = camera.position.clone().addScaledVector(dir, 70);
-    const v = aimPt.sub(from).normalize().multiplyScalar(62);
-    fireArrow(from, v, 'hero', bd ? bd.p : 2);
-  }
+  if (shoot) shootArrow();
   setTimeout(() => { if (!P.aim) holdBow(false); }, 250);
+}
+/* fire at whatever is under the crosshair: march the camera ray to the first enemy, target or ground, then aim a little high for the drop */
+function aimPoint() {
+  const dir = new V3(); camera.getWorldDirection(dir); const p = new V3();
+  for (let d = 2; d < 160; d += .5) { p.copy(camera.position).addScaledVector(dir, d);
+    if (d > CAM.dist + .5) { for (const e of ENEMIES) if (e.alive && Math.hypot(p.x - e.x, p.z - e.z) < e.r + .25 && p.y > e.y - .2 && p.y < e.y + e.h + .2) return p;
+      for (const h of HITTABLES) if (!h.dead && p.distanceTo(_v.set(h.x, h.y, h.z)) < h.r + .2) return p; }
+    if (!P.planet && p.y < groundH(p.x, p.z) && d > CAM.dist) return p; }
+  return p;
+}
+function shootArrow() {
+  const bd = G.inv ? eqDef('bows') : null;
+  if (P.aimT <= (bd && bd.xbow ? .5 : bd && bd.p >= 3 && !bd.xbow ? .2 : .28) || G.arrows <= 0) return false;
+  G.arrows--; SFX.bow(); if (G.inv) wear('bows', 1);
+  const from = new V3(P.pos.x, P.pos.y + 1.45, P.pos.z).addScaledVector(new V3(Math.sin(P.yaw), 0, Math.cos(P.yaw)), .5);
+  const tgt = aimPoint(), sp = 62, t = from.distanceTo(tgt) / sp; tgt.y += .5 * 6 * t * t;
+  fireArrow(from, tgt.sub(from).normalize().multiplyScalar(sp), 'hero', bd ? bd.p : 2);
+  P.aimT = 0; if (G.arrows <= 0) aimEnd(false); return true;
 }
 
 /* ---------- update ---------- */
@@ -254,12 +265,12 @@ function updateHero(dt) {
   const floor = getFloor(P.pos.x, P.pos.z, P.pos.y);
   const depth = SEA - floor;
   const wasSwim = P.swim;
-  P.swim = depth > 1.15 && P.pos.y < SEA + .2;
+  P.swim = !P.climb && (wasSwim ? depth > .85 : depth > 1.3) && P.pos.y < SEA + .2;
   if (P.swim && !wasSwim) { SFX.splash(); spawnBurst(P.pos.x, SEA, P.pos.z, 0xcfeeff, 14, 4, .1); P.gliding = false; P.atk = 0; P.charge = 0; if (P.aim) aimEnd(false); }
 
   let speed = 5.4;
   if (sprint) speed = 9.2; if (P.shield) speed = 2.6; if (P.aim) speed = 2.8; if (P.exhausted) speed = 3.2; if (P.charge > 0) speed = 1.6;
-  if (P.swim) speed = sprint ? 5.2 : 3.2;
+  if (P.swim) speed = sprint ? 6.2 : 4;
   if (G.buff && G.buff.type === 'swift') speed *= 1.25; if (heavyWeapon && G.inv && heavyWeapon() && P.atk > 0) speed *= .6;
   const target = mv.clone().multiplyScalar(speed);
 
@@ -290,12 +301,12 @@ function updateHero(dt) {
 
   // stamina
   let drain = 0;
-  if (sprint && P.onGround && !P.swim) drain = 18; if (P.swim) drain = sprint ? 20 : (mlen > .1 ? 2.5 : 0); if (P.gliding) drain = 6.5; if (P.charge > 0) drain = 10;
+  if (sprint && P.onGround && !P.swim) drain = 18; if (P.swim) drain = sprint ? 16 : 0; if (P.gliding) drain = 6.5; if (P.charge > 0) drain = 10;
   if (P.climb) drain = mlen > .1 ? 11 : 3;
   if (drain > 0) useSta(drain * dt);
   else if (P.staDelay <= 0 && (P.onGround || P.state === 'ladder')) { P.sta = Math.min(P.maxSta, P.sta + (P.exhausted ? 26 : 38) * dt); if (P.exhausted && P.sta >= P.maxSta * .999) P.exhausted = false; }
   if (P.gliding && (P.sta <= 0 || P.exhausted)) P.gliding = false;
-  if (P.swim && P.sta <= 0) { drown(); return; }
+  if (P.swim && P.sta <= 0) P.exhausted = true;
 
   // vertical
   if (P.swim) { P.vel.y = 0; P.pos.y = lerp(P.pos.y, SEA - .95 + Math.sin(G.time0 * 2.4) * .05, 1 - Math.exp(-8 * dt)); P.onGround = false; P.climb = false; P.gliding = false; }
@@ -309,6 +320,10 @@ function updateHero(dt) {
   // horizontal move with slope / climb
   const nx = P.pos.x + P.vel.x * dt, nz = P.pos.z + P.vel.z * dt;
   let climbing = false;
+  // reaching the shore: step out onto low banks, climb out where it is steep
+  if (P.swim && mlen > .1) { const ax = mv.x / mlen, az = mv.z / mlen, f1 = getFloor(P.pos.x + ax * .9, P.pos.z + az * .9, SEA + 2);
+    if (f1 > SEA - .45 && f1 < SEA + .9) { P.pos.set(P.pos.x + ax * .5, f1, P.pos.z + az * .5); P.swim = false; P.onGround = true; P.vel.y = 0; heroOneShot('Jump_Land', .3); }
+    else if (f1 >= SEA + .9 && !P.exhausted) { P.swim = false; P.climb = true; P.pos.y = SEA - .3; } }
   if ((P.onGround || P.climb) && !P.swim && mlen > .1 && P.roll <= 0 && P.atk === 0) {
     const ahead = new V3(mv.x, 0, mv.z).normalize();
     const f0 = getFloor(P.pos.x, P.pos.z, P.pos.y), f1 = getFloor(P.pos.x + ahead.x * .7, P.pos.z + ahead.z * .7, P.pos.y + .5);

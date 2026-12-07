@@ -10,6 +10,7 @@ function bezTan(out, a, c, b, t) { return out.set(2 * (1 - t) * (c.x - a.x) + 2 
 function qFlash(ms = 110) { const fd = $('#fade'); fd.classList.add('white', 'quick', 'on'); setTimeout(() => fd.classList.remove('on'), ms); setTimeout(() => { if (!fd.classList.contains('on')) fd.classList.remove('white', 'quick'); }, ms + 450); }
 function setFov(f) { if (Math.abs(camera.fov - f) > .01) { camera.fov = f; camera.updateProjectionMatrix(); } }
 if (G.stars === undefined) G.stars = {};
+const _wc = new THREE.Color(); let keeperUp = false;
 
 /* a shockwave ring for launches and landings */
 const ringTex = (() => { const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), g = x.createRadialGradient(S / 2, S / 2, S * .3, S / 2, S / 2, S / 2);
@@ -144,7 +145,6 @@ const W_MAT = { leaf: TOON(0x4f9a3c), leaf2: TOON(0x7cbf4a), bark: TOON(0x6b4a30
   }
   flushOB();
 })();
-const _wc = new THREE.Color();
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
 function launchTo(w) {
@@ -269,7 +269,6 @@ for (let i = 0; i < 7; i++) { const g = new THREE.Group(), core = new THREE.Mesh
   g.add(core, glow); scene.add(g); EMBERLINGS.push({ g, a: i / 7 * TAU, r: 6 + (i % 3) * 4.5, h: 2 + (i % 4) * .8, sp: .25 + (i % 3) * .1, ph: i * 1.3 }); }
 
 /* ---------- per frame ---------- */
-let keeperUp = false;
 function updateTravel(dt) {
   const t = G.time0; updateShock(dt);
   for (const s of SPACE.stars) if (s.userData.boost > 1) s.userData.boost = Math.max(1, s.userData.boost - dt * 2);

@@ -933,7 +933,7 @@ function renderMenu() {
     B.innerHTML = `<div class="inv">${[
       it('sword', 'Traveler\'s Sword', 'Click to attack, up to 3 hits. Hold, then release for a spin attack.'),
       it('shield', 'Wooden Shield', 'Hold right mouse to block. Block just as a hit lands for a perfect guard.'),
-      it('bow', 'Hunting Bow', `Hold R to aim, release to fire. Aiming in mid-air slows time. ${G.arrows}/${G.maxArrows} arrows.`),
+      it('bow', 'Hunting Bow', `Hold R to aim; release or left click to fire. Aiming in mid-air slows time. ${G.arrows}/${G.maxArrows} arrows.`),
       it('glider', 'Windsail', 'Press jump in mid-air to glide.', HAS.glider),
       it('potion', `Red Tonic ×${G.potions}`, 'Press 1 to restore 3 hearts.', G.potions > 0),
       it('shard', `Ember Shards ${G.shards}/4`, 'Pieces of the old light.', G.shards > 0),
@@ -945,7 +945,7 @@ function renderMenu() {
   } else if (menuTab === 'settings') renderSettings(B);
   else if (menuTab === 'controls') {
     const rows = isTouch ? [['Move', 'Left stick'], ['Camera', 'Drag the right side'], ['Attack', 'Sword button (hold to charge)'], ['Jump / glide', 'Jump, again in mid-air'], ['Roll', 'Roll'], ['Shield', 'Hold shield'], ['Bow', 'Bow to aim, tap again to fire'], ['Lock on', 'Lock'], ['Interact', 'Use button']] :
-      [['Move', 'W A S D'], ['Camera', 'Mouse (click the game first)'], ['Sprint', 'Shift'], ['Jump / glide', 'Space, again in mid-air'], ['Attack', 'Left click or J'], ['Switch weapon / shield / bow', 'Z / X / C'], ['Inventory', 'Tab or I'], ['Spin attack', 'Hold attack, release'], ['Shield / parry', 'Right click or K'], ['Roll', 'F or L'], ['Aim bow', 'Hold R, release to fire'], ['Lock on', 'Q'], ['Inventory', 'Tab or I'], ['Perfect dodge', 'Roll just before a hit, then attack'], ['Shield surf', 'Hold shield + jump while running'], ['Cook', 'E at a campfire or the hearthstone'], ['Interact / talk', 'E'], ['Red Tonic', '1'], ['Map', 'M'], ['Menu', 'Esc or P'], ['Zoom', 'Mouse wheel'], ['Camera (keys)', 'Arrow keys']];
+      [['Move', 'W A S D'], ['Camera', 'Mouse (click the game first)'], ['Sprint', 'Shift'], ['Jump / glide', 'Space, again in mid-air'], ['Attack', 'Left click or J'], ['Switch weapon / shield / bow', 'Z / X / C'], ['Inventory', 'Tab or I'], ['Spin attack', 'Hold attack, release'], ['Shield / parry', 'Right click or K'], ['Roll', 'F or L'], ['Aim bow', 'Hold R; release or left click to fire'], ['Lock on', 'Q'], ['Inventory', 'Tab or I'], ['Perfect dodge', 'Roll just before a hit, then attack'], ['Shield surf', 'Hold shield + jump while running'], ['Cook', 'E at a campfire or the hearthstone'], ['Interact / talk', 'E'], ['Red Tonic', '1'], ['Map', 'M'], ['Menu', 'Esc or P'], ['Zoom', 'Mouse wheel'], ['Camera (keys)', 'Arrow keys']];
     B.innerHTML = `<div class="ctl">${rows.map(([a, b]) => `<div><span>${a}</span><span class="kb">${b}</span></div>`).join('')}</div><p style="margin-top:16px;opacity:.75;line-height:1.5">Tip: climbing steep slopes, gliding and sprinting all use stamina. When the wheel turns red you are exhausted and must rest until it refills.</p>`;
   } else if (menuTab === 'system') {
     B.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;max-width:320px;margin:20px auto"><button class="mbtn main" id="sysResume">Resume</button><button class="mbtn" id="sysSave">Save game</button><button class="mbtn" id="sysTitle">Save and return to title</button><button class="mbtn" id="sysUnlock" style="border-color:#e9c46a;color:#e9c46a">Unlock everything (test)</button></div><div class="sh" style="text-align:center">Updates</div>${PATCH_NOTES.map(p => `<div class="qcard" style="max-width:560px;margin:10px auto"><h3>Version ${p.v} <small style="font:500 14px Alegreya Sans;color:#efe6cf;opacity:.6">${p.d}</small></h3><ul>${p.n.map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('')}`;
@@ -1043,6 +1043,7 @@ onAction('mouse', (btn, down, e) => {
     if (btn === 2) { inp.shield = down; if (down) inp.shieldT = G.time0; }
     return;
   }
+  if (btn === 0 && P.aim) { if (down) shootArrow(); return; }
   if (btn === 0) { inp.atk = down; if (down) { inp.atkHeld = 0; startAttack(); } }
   if (btn === 2) { inp.shield = down; if (down) inp.shieldT = G.time0; }
 });
