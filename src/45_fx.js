@@ -94,7 +94,7 @@ function updateAmbience(dt, dayK) {
 }
 
 /* ---------- music player (streamed tracks, crossfades) ---------- */
-const TRACKS = { field: 'music/field.mp3', village: 'music/village.mp3', forest: 'music/forest.mp3', night: 'music/night.mp3', shrine: 'music/shrine.mp3', combat: 'music/combat.mp3', boss: 'music/boss.mp3' };
+const TRACKS = { field: 'music/field.mp3', village: 'music/village.mp3', forest: 'music/forest.mp3', night: 'music/night.mp3', shrine: 'music/shrine.mp3', combat: 'music/combat.mp3', boss: 'music/boss.mp3', title: 'music/title.mp3', space: 'music/space.mp3' };
 const MP = { buf: {}, loading: {}, failed: {}, src: {}, gains: {}, cur: null, combatHold: 0, used: [] };
 function musicLoad(id) {
   if (MP.buf[id] || MP.loading[id] || MP.failed[id] || !ac) return;
@@ -118,7 +118,8 @@ function musicStop(id) { const s = MP.src[id]; if (!s) return; MP.pos = MP.pos |
 function wantedTrack(combat) {
   if (BOSS && BOSS.alive) return 'boss';
   if (combat) MP.combatHold = 4; if (MP.combatHold > 0) return 'combat';
-  if (!G.started) return 'field';
+  if (!G.started) return 'title';
+  if (ORB.on || P.planet || SPACE.ride || SPACE.k > .25 || P.pos.y > ORRERY.y - 260) return 'space';
   if (G.trial || SHRINES.some(s => !G.shrines[s.id] && Math.hypot(s.x - P.pos.x, s.z - P.pos.z) < 30)) return 'shrine';
   if (Math.hypot(P.pos.x - VILLAGE.x, P.pos.z - VILLAGE.z) < 110) return 'village';
   if (isNight()) return 'night';
@@ -129,7 +130,7 @@ function updateMusic(dt, combat) {
   MP.combatHold -= dt;
   if (!ac || cfg.music <= 0) return false;
   let want = wantedTrack(combat);
-  if (MP.failed[want]) want = Object.keys(TRACKS).find(k => !MP.failed[k] && k !== 'boss' && k !== 'combat') || null;
+  if (MP.failed[want]) want = ['field', 'village', 'forest', 'night'].find(k => !MP.failed[k]) || null;
   if (!want) return false;
   musicLoad(want);
   if (MP.buf[want]) { MP.cur = want; musicStart(want); }
@@ -140,7 +141,8 @@ function updateMusic(dt, combat) {
     g.gain.value = lerp(g.gain.value, target, 1 - Math.exp(-rate * dt));
     if (!on && g.gain.value < .01 && MP.src[id]) musicStop(id);
   }
-  return !!(MP.cur && MP.src[MP.cur]);
+  // while a track is still downloading stay quiet rather than fall back to the synth tune
+  return !!(MP.cur && MP.src[MP.cur]) || !!MP.loading[want];
 }
 
 /* ---------- warp (fast travel, respawn, shard) ---------- */

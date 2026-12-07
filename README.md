@@ -22,7 +22,7 @@ An original open-world action-adventure for the browser, inspired by classic Zel
   - `n_kit.json`: the whole Stylized Nature MegaKit by Quaternius (CC0) in one file with shared textures (simplified + quantized)
   - `h_mannequin.json`: the UAL2 mannequin (training dummy), Quaternius CC0
   - the rest: items, weapons and fallback characters from KayKit (CC0, by Kay Lousberg)
-- `music/` — soundtrack (mp3), one track per area plus combat and boss. Composed note by note in `tools/music/compose.py` and rendered with the FluidR3 GM soundfont (`apt install fluidsynth fluid-soundfont-gm`, `pip install mido numpy`, then `python3 tools/music/compose.py`)
+- `music/` — soundtrack (mp3): title, field, village, forest, night, shrine, combat, boss and space. Composed note by note in `tools/music/songs.py` (one leitmotif runs through all of them) and performed by `tools/music/compose.py` with real orchestral recordings from the VS Chamber Orchestra Community Edition (VSCO-2 CE by Versilian Studios, CC0) through a small sampler in `tools/music/vsco.py`; parts it has no recording for come from the MuseScore General soundfont. Setup: `apt install fluidsynth musescore-general-soundfont-lossless ffmpeg`, `pip install mido numpy scipy`, clone https://github.com/sgossner/VSCO-2-CE and set `VSCO=/path/to/it`, then `cd tools/music && python3 compose.py` and copy `out/*.mp3` to `music/`
 - `tests/smoke.py` — headless Playwright test (desktop + phone), fails on any page error, saves screenshots to `tests/out/`
 
 ## Develop

@@ -136,7 +136,7 @@ function audioInit() {
     const conv = ac.createConvolver(); const len = ac.sampleRate * 2.6, buf = ac.createBuffer(2, len, ac.sampleRate);
     for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6); }
     conv.buffer = buf; revBus = ac.createGain(); revBus.gain.value = .5; revBus.connect(conv); conv.connect(ac.destination);
-    musicBus.connect(ac.destination); musicBus.connect(revBus); sfxBus.connect(ac.destination);
+    musicBus.connect(ac.destination); sfxBus.connect(ac.destination); // the score carries its own hall, so music skips the effects reverb
     const sg = ac.createGain(); sg.gain.value = .18; sfxBus.connect(sg); sg.connect(revBus);
   } catch (e) { ac = null; }
 }

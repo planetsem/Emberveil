@@ -1,3 +1,5 @@
 .cache/
 tests/out/
 __pycache__/
+tools/music/build/
+tools/music/out/

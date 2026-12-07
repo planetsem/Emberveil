@@ -1,207 +1,429 @@
-"""Emberveil soundtrack: composed note-by-note, rendered with the FluidR3 GM soundfont."""
-import mido, subprocess, numpy as np, wave, sys, os
-SF = '/usr/share/sounds/sf2/FluidR3_GM.sf2'
-NV = {'C':0,'D':2,'E':4,'F':5,'G':7,'A':9,'B':11}
+"""Emberveil soundtrack v3: composed note by note (songs.py), performed per instrument by real
+orchestral recordings (VSCO-2 CE, CC0, through vsco.py; set VSCO=/path/to/VSCO-2-CE) with the
+MuseScore General soundfont for the rest, then mixed like a small studio orchestra
+(convolution hall reverb, EQ, bus compression, limiter) into seamless loops.
+
+  apt-get install fluidsynth musescore-general-soundfont-lossless
+  pip install mido numpy scipy
+  cd tools/music && python3 compose.py [track ...]      -> out/*.mp3 (copy to ../../music/)
+"""
+import mido, subprocess, numpy as np, wave, sys, os, itertools, random
+from scipy.signal import fftconvolve, butter, sosfilt
+from songs import SONGS
+import vsco
+
+USE_VSCO = os.path.isdir(vsco.LIB) and os.environ.get('NOVSCO') is None
+AUTO = {(21, 49): 'vln', (26, 49): 'vln', (31, 49): 'vla', (41, 49): 'vc', (51, 49): 'cb', (21, 48): 'vln', (26, 48): 'vln', (31, 48): 'vla',
+        (41, 48): 'vc', (51, 48): 'cb', (21, 44): 'vln_tr', (31, 44): 'vla_tr', (40, 45): 'vc_pz', (50, 45): 'cb_pz', (20, 45): 'vln_pz',
+        (17, 60): 'horn', (17, 56): 'tpt', (17, 57): 'trb', (0, 58): 'tuba', (17, 73): 'fl', (0, 68): 'ob', (0, 71): 'cl', (0, 69): 'ob',
+        (0, 70): 'bsn', (0, 46): 'harp', (0, 47): 'timp', (0, 9): 'glock', (0, 12): 'mar', (0, 13): 'xylo', (8, 116): 'bd', (0, 116): 'taiko', (17, 40): 'svln'}
+KIT = {38: 'snare', 40: 'snare', 54: 'tamb', 57: 'crash', 49: 'crash', 76: 'logh', 77: 'logl', 75: 'clave', 81: 'tri', 36: 'bd'}
+
+SF = '/usr/share/sounds/sf2/MuseScore_General_Full.sf2'
+SR = 44100
+NV = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
+QUAL = {'': [0, 4, 7], 'm': [0, 3, 7], '7': [0, 4, 7, 10], 'm7': [0, 3, 7, 10], 'maj7': [0, 4, 7, 11], 'sus4': [0, 5, 7], 'sus2': [0, 2, 7],
+        'dim': [0, 3, 6], 'add9': [0, 4, 7, 14], 'madd9': [0, 3, 7, 14], '7sus4': [0, 5, 7, 10], 'm6': [0, 3, 7, 9], '6': [0, 4, 7, 9], 'aug': [0, 4, 8]}
+
+
+def pc(name):
+    p = NV[name[0]]
+    for ch in name[1:]: p += 1 if ch == '#' else -1
+    return p % 12
+
+
 def n2m(s):
-    i=1; a=0
-    while s[i] in '#b': a += 1 if s[i]=='#' else -1; i+=1
-    return 12*(int(s[i:])+1)+NV[s[0]]+a
+    i = 1; a = 0
+    while s[i] in '#b': a += 1 if s[i] == '#' else -1; i += 1
+    return 12 * (int(s[i:]) + 1) + NV[s[0]] + a
+
+
 def parse(seq):
-    out=[]
+    out = []
     for tok in seq.split():
-        p,d=tok.split(':'); d=float(d)
-        out.append((None if p=='r' else [n2m(x) for x in p.split('+')], d))
+        p, d = tok.split(':'); d = float(d)
+        out.append((None if p == 'r' else [n2m(x) for x in p.split('+')], d))
     return out
-Q={'':[0,4,7],'m':[0,3,7],'7':[0,4,7,10],'m7':[0,3,7,10],'maj7':[0,4,7,11],'sus4':[0,5,7],'sus2':[0,2,7],'dim':[0,3,6],'add9':[0,4,7,14]}
+
+
 def chord(sym):
-    r=sym[0]; i=1
-    while i<len(sym) and sym[i] in '#b': r+=sym[i]; i+=1
-    root=n2m(r+'0')-12  # pitch class number
-    return root%12, Q[sym[i:]]
+    """'Am7', 'D/F#', 'Gmaj7' -> (root pc, intervals, bass pc)"""
+    sym, _, bass = sym.partition('/')
+    i = 1
+    while i < len(sym) and sym[i] in '#b': i += 1
+    r = pc(sym[:i])
+    return r, QUAL[sym[i:]], pc(bass) if bass else r
+
+
+# MuseScore General 'Expr.' presets take their dynamics from CC2 (breath): real crescendi, not just volume
+EXPR = {(17, 21), (17, 40), (17, 52), (17, 53), (17, 56), (17, 57), (17, 60), (17, 61), (17, 73), (17, 44), (17, 48), (17, 49),
+        (21, 44), (21, 48), (21, 49), (26, 44), (26, 48), (26, 49), (31, 44), (31, 48), (31, 49), (41, 44), (41, 48), (41, 49), (51, 44), (51, 48), (51, 49), (18, 61)}
+SECTIONS = [('vc', 41, 84), ('va', 31, 70), ('v2', 26, 54), ('v1', 21, 40)]  # low to high: bank, pan
+
+
+class Inst:
+    def __init__(s, name, prog, ch, vol=100, pan=64, rev=.25, bank=0, kind='sus', hp=60, gain=1.0, lp=None, lib=None):
+        s.name, s.prog, s.ch, s.vol, s.pan, s.rev, s.bank, s.kind, s.hp, s.gain, s.lp, s.lib = name, prog, ch, vol, pan, rev, bank, kind, hp, gain, lp, lib
+
+
 class Song:
-    def __init__(s,name,bpm,bars,bpb=4):
-        s.name,s.bpm,s.bars,s.bpb=name,bpm,bars,bpb; s.ev=[]; s.ch={}
-    def inst(s,ch,prog,vol=100,rev=70,pan=64,cho=0): s.ch[ch]=(prog,vol,rev,pan,cho)
-    def note(s,ch,t,d,p,v): s.ev.append((t,d,p,v,ch))
-    def mel(s,ch,bar,seq,v=80,sh=0,leg=.95,check=True):
-        t=(bar-1)*s.bpb; tot=0
-        for ps,d in parse(seq):
+    def __init__(s, name, bpm, bpb, target=.10):
+        s.name, s.bpm, s.bpb, s.target = name, bpm, bpb, target
+        s.ev = []; s.cc = []; s.ins = {}; s.prog = []; s.dyn = []; s.rng = random.Random(hash(name) & 0xffff)
+        s.prev = {}; s.lead = {}; s.ph = (s.rng.uniform(0, 6), s.rng.uniform(0, 6))
+
+    # ----- setup -----
+    def inst(s, name, prog, **k):
+        ch = k.pop('ch', 0)  # every instrument renders on its own, so channels never collide
+        s.ins[name] = Inst(name, prog, ch, **k); return s.ins[name]
+
+    def strings(s, name='str', prog=49, vol=96, rev=.38, gain=1.0):
+        """a real string section: celli, violas, second and first violins as separate players"""
+        for sec, bank, pan in SECTIONS:
+            s.inst(f'{name}_{sec}', prog, bank=bank, pan=pan, vol=vol, rev=rev, hp=45 if sec == 'vc' else 110, gain=gain)
+        return [f'{name}_{sec}' for sec, _, _ in SECTIONS]
+
+    def chords(s, syms):
+        """one symbol per bar, or 'Am|D' to split a bar evenly"""
+        for sym in syms.split():
+            parts = sym.split('|')
+            s.prog.append([(k * s.bpb / len(parts), s.bpb / len(parts), chord(p)) for k, p in enumerate(parts)])
+
+    @property
+    def bars(s): return len(s.prog)
+
+    def dynamics(s, *spans):
+        """spans of (bars, level0, level1): intensity 0..1 per bar, linearly ramped"""
+        for n, a, b in spans:
+            for k in range(n): s.dyn.append(a + (b - a) * (k / max(1, n - 1)))
+
+    def lvl(s, t):
+        b = int(t // s.bpb)
+        return s.dyn[min(b, len(s.dyn) - 1)] if s.dyn else .7
+
+    def chord_at(s, t):
+        b = int(t // s.bpb); bar = s.prog[b % s.bars]; o = t - b * s.bpb
+        for st, d, c in bar:
+            if st <= o + 1e-6 < st + d: return c, b * s.bpb + st, d
+        return bar[-1][2], b * s.bpb + bar[-1][0], bar[-1][1]
+
+    # ----- writing -----
+    def note(s, name, t, d, p, v):
+        s.ev.append((t, d, int(p), v, name))
+
+    def vel(s, v, t, amt=.55):
+        return v * (1 - amt + amt * (.35 + .65 * s.lvl(t)) / .75)
+
+    def mel(s, name, bar, seq, v=80, sh=0, leg=1.0, check=True, dyn=True):
+        t = (bar - 1) * s.bpb; tot = 0; t0 = t
+        notes = parse(seq)
+        for i, (ps, d) in enumerate(notes):
             if ps:
-                for p in ps: s.note(ch,t,d*leg,p+sh,v)
-            t+=d; tot+=d
-        if check: assert abs(tot % s.bpb)<1e-6, (s.name, ch, bar, tot)
+                s.lead.setdefault(name, []).append((t, d))
+                # phrase shaping: lean into long notes, soften the tail of a phrase
+                acc = 4 if d >= 1.5 else (-6 if d <= .5 else 0)
+                last = i == len(notes) - 1 or notes[i + 1][0] is None
+                vv = (s.vel(v, t) if dyn else v) + acc - (4 if last else 0)
+                for p in ps: s.note(name, t, d * leg, p + sh, vv)
+            t += d; tot += d
+        if check: assert abs(tot % s.bpb) < 1e-6, (s.name, name, bar, tot)
         return t
-    def chords(s,syms): s.prog=[chord(c) for c in syms]; assert len(s.prog)==s.bars,(s.name,len(s.prog))
-    def voiced(s,b,lo=55,n=4):
-        r,q=s.prog[b]; ps=[]
-        for iv in q:
-            p=r+iv
-            while p<lo: p+=12
-            ps.append(p)
-        ps=sorted(set(ps))
-        while len(ps)<n: ps.append(ps[len(ps)-3 if len(ps)>=3 else 0]+12)
-        return ps[:n]
-    def pad(s,ch,v=50,lo=55,n=4,bars=None,sub=1):
-        for b in (bars or range(s.bars)):
-            for k in range(sub):
-                for p in s.voiced(b,lo,n): s.note(ch,b*s.bpb+k*s.bpb/sub,s.bpb/sub*.98,p,v)
-    def bass(s,ch,v=60,octv=2,pat=None,bars=None):
-        pat=pat or [(0,s.bpb)]
-        for b in (bars or range(s.bars)):
-            r,q=s.prog[b]
-            for (o,d,*iv) in pat:
-                s.note(ch,b*s.bpb+o,d*.95,12*(octv+1)+r+(q[iv[0]] if iv else 0),v)
-    def arp(s,ch,v=50,lo=50,step=.5,pat=(0,1,2,3,4,3,2,1),bars=None,dur=None,hum=0):
-        for b in (bars or range(s.bars)):
-            ps=s.voiced(b,lo,3); ps=ps+[x+12 for x in ps]
-            t=0;i=0
-            while t<s.bpb-1e-6:
-                s.note(ch,b*s.bpb+t,dur or step*1.6,ps[pat[i%len(pat)]%len(ps)],v+(hum if i%len(pat)==0 else 0)); t+=step; i+=1
-    def drum(s,t,p,v): s.ev.append((t,.25,p,v,9))
-    def midi(s,path,loops=3):
-        mf=mido.MidiFile(ticks_per_beat=480); tr=mido.MidiTrack(); mf.tracks.append(tr)
-        tr.append(mido.MetaMessage('set_tempo',tempo=mido.bpm2tempo(s.bpm)))
-        msgs=[]
-        for ch,(prog,vol,rev,pan,cho) in s.ch.items():
-            if ch!=9: msgs.append((0,0,mido.Message('program_change',channel=ch,program=prog)))
-            for cc,val in ((7,vol),(91,rev),(10,pan),(93,cho),(11,127)): msgs.append((0,0,mido.Message('control_change',channel=ch,control=cc,value=val)))
-        L=s.bars*s.bpb
+
+    def line(s, name, bar, bars_seq, **k):
+        for i, b in enumerate(bars_seq): s.mel(name, bar + i, b, **k)
+
+    def voicing(s, key, c, lo, hi, n):
+        r, q, _ = c
+        pcs = [(r + iv) % 12 for iv in q]
+        cand = [p for p in range(lo, hi + 1) if p % 12 in pcs]
+        prev = s.prev.get(key)
+        best = None
+        for comb in itertools.combinations(cand, n):
+            got = {p % 12 for p in comb}
+            if r % 12 not in got or (len(q) > 1 and (r + q[1]) % 12 not in got): continue
+            if len(q) > 3 and n >= 4 and (r + q[3]) % 12 not in got: continue
+            gaps = [b - a for a, b in zip(comb, comb[1:])]
+            if min(gaps) < 2 or max(gaps) > 12: continue
+            cost = sum(max(0, 5 - g) * 2 for g in gaps[:1]) if comb[0] < 52 else 0
+            if prev: cost += sum(abs(a - b) for a, b in zip(comb, prev))
+            else: cost += abs(sum(comb) / n - (lo + hi) / 2)
+            if best is None or cost < best[0]: best = (cost, comb)
+        if best is None: best = (0, tuple(sorted(cand)[:n]))
+        s.prev[key] = best[1]
+        return list(best[1])
+
+    def pad(s, name, bars, lo=55, hi=76, n=4, v=60, rhythm=None, leg=1.02, sections=None):
+        """sustained chords, voice-led like a real section: common tones are held over rather than
+        re-struck, voices enter a touch apart, and the top voice sings a little louder"""
+        held = {}
+        for b in bars:
+            for st, d, c in s.prog[b % s.bars]:
+                ps = s.voicing(name, c, lo, hi, n)
+                for o, dd in (rhythm or [(0, d)]):
+                    if o >= d: continue
+                    t = b * s.bpb + st + o; ln = min(dd, d - o)
+                    nh = {}
+                    for i, p in enumerate(ps):
+                        k = held.get(p)
+                        if not rhythm and k is not None and abs(k[1] - t) < 1e-3:
+                            e = s.ev[k[0]]; s.ev[k[0]] = (e[0], e[1] + ln, e[2], e[3], e[4]); nh[p] = (k[0], t + ln); continue
+                        off = s.rng.uniform(0, .05) * (i % 3)
+                        vv = s.vel(v, t) + (6 if i == len(ps) - 1 else -2 * (i % 2))
+                        who = sections[min(i, len(sections) - 1)] if sections else name
+                        s.ev.append((t + off, ln * leg - off, int(p), vv, who)); nh[p] = (len(s.ev) - 1, t + ln)
+                        s.lead.setdefault(who, []).append((t, ln))
+                    held = nh
+
+    def arp(s, name, bars, pat=(0, 1, 2, 3, 2, 1), step=.5, lo=50, hi=81, n=4, v=56, dur=None, accent=8):
+        for b in bars:
+            for st, d, c in s.prog[b % s.bars]:
+                ps = s.voicing(name, c, lo, hi, n); ps = ps + [p + 12 for p in ps]
+                k = 0; o = 0.0
+                while o < d - 1e-6:
+                    t = b * s.bpb + st + o
+                    arc = np.sin(np.pi * ((k % len(pat)) + .5) / len(pat)) * 7 - 3
+                    s.note(name, t, dur or step * 2.5, ps[pat[k % len(pat)] % len(ps)], s.vel(v + arc + (accent if k % len(pat) == 0 else 0), t))
+                    o += step; k += 1
+
+    def bass(s, name, bars, pat=((0, 4, 'r'),), octv=2, v=70):
+        """pat: (offset, dur, 'r'|'5'|'3'|'8'|'n' next-root approach); uses slash bass for 'r'"""
+        for b in bars:
+            for st, d, c in s.prog[b % s.bars]:
+                r, q, bs = c
+                for o, dd, what in pat:
+                    if o >= d: continue
+                    base = 12 * (octv + 1)
+                    if what == 'r': p = base + bs
+                    elif what == '5': p = base + (r + q[2]) % 12
+                    elif what == '3': p = base + (r + q[1]) % 12
+                    elif what == '8': p = base + bs + 12
+                    else: p = base + bs
+                    while p < 12 * (octv + 1) - 2: p += 12
+                    while p > 12 * (octv + 2) + 4: p -= 12
+                    t = b * s.bpb + st + o
+                    s.note(name, t, min(dd, d - o) * .96, p, s.vel(v, t))
+
+    def hit(s, name, t, p, v, d=.5): s.note(name, t, d, p, v)
+
+    def roll(s, name, t, d, p, v0, v1, step=.125):
+        k = 0; n = int(d / step)
+        while k < n: s.note(name, t + k * step, step * 1.2, p, v0 + (v1 - v0) * k / max(1, n - 1)); k += 1
+
+    def express(s, name, base=.85, swell=.18, per=None):
+        """CC11 curve for sustained instruments: follows the section dynamics plus a breath per phrase"""
+        per = per or s.bpb * 2
+        L = s.bars * s.bpb; t = 0.0
+        while t < L:
+            ph = (t % per) / per
+            val = base * (.45 + .55 * s.lvl(t)) * (1 - swell + swell * np.sin(np.pi * ph))
+            for (n0, nd) in s.lead.get(name, ()):
+                if n0 <= t < n0 + nd and nd >= .9:
+                    x = (t - n0) / nd
+                    val *= .8 + .2 * np.sin(np.pi * min(1, x * 1.25)) if x < .8 else .8 + .2 * (1 - (x - .8) / .2) * .9
+                    break
+            s.cc.append((t, name, 11, int(max(20, min(127, val * 127)))))
+            t += .125
+
+    # ----- output -----
+    def perform(s, name, loops=3):
+        """the same humanised performance midi() writes, in seconds, for the sampler"""
+        I = s.ins[name]; spb = 60 / s.bpm; L = s.bars * s.bpb; rng = random.Random(hash((s.name, name, 'p')) & 0xffff)
+        notes = []
         for k in range(loops):
-            for (t,d,p,v,ch) in s.ev:
-                t0=t+k*L
-                msgs.append((t0,1,mido.Message('note_on',channel=ch,note=int(p),velocity=int(max(1,min(127,v))))))
-                msgs.append((t0+d,0,mido.Message('note_off',channel=ch,note=int(p),velocity=0)))
-        msgs.sort(key=lambda m:(m[0],m[1]))
-        last=0
-        for t,_,m in msgs:
-            tick=int(round(t*480)); m.time=tick-last; last=tick; tr.append(m)
-        tr.append(mido.MetaMessage('end_of_track',time=480*8))
+            for (t, d, p, v, nm) in s.ev:
+                if nm != name: continue
+                tt = t + k * L
+                drift = .009 * np.sin(tt * .9 + s.ph[0]) + .006 * np.sin(tt * 2.3 + s.ph[1])
+                jt = drift + (0 if I.kind == 'perc' else rng.gauss(0, .016 if I.kind == 'pluck' else .008))
+                vv = v + rng.gauss(0, 3 if I.kind == 'perc' else 4)
+                notes.append((max(0, tt * spb + jt), max(.05, d) * spb, int(p), max(1, min(127, vv))))
+        cc = sorted((t, val) for (t, cn, c, val) in s.cc if cn == name and c == 11)
+        expr = None
+        if cc:
+            tt = [(t + k * L) * spb for k in range(loops) for t, _ in cc]; gg = [(val / 110) ** 1.4 for k in range(loops) for _, val in cc]
+            expr = (np.array(tt), np.array(gg))
+        return notes, expr
+
+    def midi(s, name, path, loops=3):
+        I = s.ins[name]; ch = I.ch
+        mf = mido.MidiFile(ticks_per_beat=480); tr = mido.MidiTrack(); mf.tracks.append(tr)
+        tr.append(mido.MetaMessage('set_tempo', tempo=mido.bpm2tempo(s.bpm)))
+        msgs = ([] if ch == 9 else [(0, -1, mido.Message('control_change', channel=ch, control=0, value=I.bank))]) + \
+               [(0, -1, mido.Message('program_change', channel=ch, program=I.prog))]
+        ex = (I.bank, I.prog) in EXPR
+        for cc, val in ((7, I.vol), (10, I.pan), (91, 0), (93, 0), (11, 112 if ex else 110), (2, 90)): msgs.append((0, 0, mido.Message('control_change', channel=ch, control=cc, value=val)))
+        if ex and not any(c[1] == name for c in s.cc): s.express(name, base=.85)
+        L = s.bars * s.bpb; rng = random.Random(hash((s.name, name)) & 0xffff)
+        spb = 60 / s.bpm
+        for k in range(loops):
+            for (t, cname, cc, val) in s.cc:
+                if cname == name:
+                    if ex and cc == 11: val = int(min(127, 18 + val * .95)); cc = 2
+                    msgs.append((t + k * L, 0, mido.Message('control_change', channel=ch, control=cc, value=val)))
+            for (t, d, p, v, nm) in s.ev:
+                if nm != name: continue
+                # humanise: a few ms of timing and a little velocity spread (less for percussion)
+                tt = t + k * L
+                drift = (.009 * np.sin(tt * .9 + s.ph[0]) + .006 * np.sin(tt * 2.3 + s.ph[1])) / spb  # the whole ensemble breathes together
+                jt = drift + (0 if I.kind == 'perc' else rng.gauss(0, (.012 if I.kind == 'pluck' else .007) / spb))
+                vv = v + rng.gauss(0, 3 if I.kind == 'perc' else 4)
+                t0 = max(0, t + k * L + jt)
+                msgs.append((t0, 1, mido.Message('note_on', channel=ch, note=max(0, min(127, p)), velocity=int(max(1, min(127, vv))))))
+                msgs.append((t0 + max(.05, d), 0, mido.Message('note_off', channel=ch, note=max(0, min(127, p)), velocity=0)))
+        msgs.sort(key=lambda m: (m[0], m[1]))
+        last = 0
+        for t, _, m in msgs:
+            tick = int(round(t * 480)); m.time = max(0, tick - last); last = max(last, tick); tr.append(m)
+        tr.append(mido.MetaMessage('end_of_track', time=480 * 8))
         mf.save(path)
-    def render(s,out):
-        os.makedirs('build',exist_ok=True)
-        mid=f'build/{s.name}.mid'; wav=f'build/{s.name}.wav'; s.midi(mid)
-        subprocess.run(['fluidsynth','-ni','-g','0.5','-r','44100','-o','synth.reverb.room-size=0.75','-o','synth.reverb.width=1','-o','synth.reverb.level=0.8','-F',wav,SF,mid],check=True,capture_output=True)
-        w=wave.open(wav); sr=w.getframerate(); a=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).reshape(-1,2).astype(np.float32)/32768
-        L=s.bars*s.bpb*60/s.bpm; i0=int(round(L*sr)); i1=int(round(2*L*sr))
-        seg=a[i0:i1]
-        rms=np.sqrt(np.mean(seg**2)); seg=seg*(0.11/max(rms,1e-6)); pk=np.max(np.abs(seg))
-        if pk>.97: seg*= .97/pk
-        o=wave.open(f'build/{s.name}_loop.wav','wb'); o.setnchannels(2); o.setsampwidth(2); o.setframerate(sr); o.writeframes((seg*32767).astype(np.int16).tobytes()); o.close()
-        subprocess.run(['ffmpeg','-y','-loglevel','error','-i',f'build/{s.name}_loop.wav','-codec:a','libmp3lame','-b:a','112k',out],check=True)
-        print(s.name, f'{L:.1f}s', os.path.getsize(out)//1024,'KB')
 
-songs=[]
-# ---------------- FIELD: Open Wilds ----------------
-s=Song('field',84,24); songs.append(s)
-s.chords('D A Bm G D Em G A Bm F#m G D Em Bm C A D G Bm A G D Em7 A'.split())
-s.inst(0,0,92,60,58); s.inst(1,49,62,90,64); s.inst(2,46,70,70,40); s.inst(3,60,88,80,80); s.inst(4,42,70,70,60); s.inst(5,73,60,90,90)
-pm=['r:1 F#5:.5 A5:.5 D6:2','C#6:.5 B5:.5 A5:3','r:2 F#5:.5 B5:.5 D6:1','B5:4','r:1 A5:.5 F#5:.5 A5:1 D6:1','E6:2 D6:.5 B5:.5 G5:1','B5:3 A5:.5 G5:.5','A5:4',
-    'r:1 B5:.5 C#6:.5 D6:1.5 F#6:.5','E6:1 C#6:1 A5:2','B5:1 D6:1 G6:1.5 F#6:.5','F#6:4','r:1 E6:.5 D6:.5 B5:1 G5:1','F#5:1.5 B5:.5 D6:2','C6:1 G5:1 E5:2','E5:2 C#5:2']
-for i,b in enumerate(pm): s.mel(0,i+1,b,74 if i<8 else 80)
-for i,b in enumerate(pm[8:]): s.mel(5,i+9,b,42,sh=-12)
-hm=['D4:1 F#4:1 A4:2','G4:1.5 B4:.5 D5:2','F#4:1 B4:1 D5:1 F#5:1','E5:4','D5:1 B4:1 G4:2','A4:1 F#4:1 D4:2','E4:2 G4:1 B4:1','A4:2 r:2']
-for i,b in enumerate(hm): s.mel(3,i+17,b,76)
-s.pad(1,46,lo=57); s.arp(2,46,lo=50,step=.5,pat=(0,1,2,4,5,4,2,1)); s.bass(4,58,2)
-for i,b in enumerate(pm[:8]): s.mel(0,i+17,b,40,sh=12)
-# ---------------- VILLAGE: Meadowrest ----------------
-s=Song('village',112,32,3); songs.append(s)
-s.chords('G D Em C G Am D D G B7 Em C Am D G G C G Am Em F C D D C G Em Am C D G D7'.split())
-s.inst(0,24,95,55,50); s.inst(1,73,92,65,74); s.inst(2,71,88,60,56); s.inst(3,45,80,50,64); s.inst(4,21,52,70,64); s.inst(9,0,60,40,64)
-A=['D5:1 G5:1 B5:1','A5:2 F#5:1','G5:1 E5:1 B4:1','C5:2 E5:1','D5:1.5 B4:.5 G4:1','A4:1 C5:1 E5:1','D5:2 C5:.5 B4:.5','A4:3',
-   'D5:1 G5:1 B5:1','B5:1.5 A5:.5 F#5:1','G5:1 B5:1 E6:1','E6:2 D6:.5 C6:.5','C6:1 A5:1 E5:1','F#5:1 A5:1 C6:1','B5:2 A5:.5 F#5:.5','G5:3']
-B=['E5:1 G5:1 C6:1','B5:2 G5:1','A5:1 C6:1 E6:1','D6:2 B5:1','C6:1.5 A5:.5 F5:1','E5:2 G5:1','F#5:1 A5:1 D6:1','C6:2 A5:1',
-   'G5:1 E5:1 C5:1','D5:2 B4:1','E5:1 G5:1 B5:1','C6:2 A5:1','G5:1 E5:1 C6:1','B5:1 A5:1 F#5:1','G5:3','A5:1 F#5:1 D5:1']
-for i,b in enumerate(A): s.mel(1,i+1,b,82)
-for i,b in enumerate(B[:8]): s.mel(2,i+17,b,84,sh=-12)
-for i,b in enumerate(B[8:]): s.mel(1,i+25,b,82)
-for i,b in enumerate(B[:8]): s.mel(1,i+17,b,40)
-for b in range(32):
-    r,q=s.prog[b]; t=b*3
-    s.note(0,t,.9,12*3+r,64)
-    for k in (1,2):
-        for p in s.voiced(b,55,3): s.note(0,t+k,.6,p,46)
-    s.note(3,t,.5,12*3+r,72); s.note(3,t+2,.5,12*3+r+q[2],52)
-    if b>=8:
-        for k in (1,2): s.drum(t+k,54,34 if k==1 else 26)
-s.pad(4,30,lo=55,n=3)
-# ---------------- FOREST: Thornwood ----------------
-s=Song('forest',70,16); songs.append(s)
-s.chords('Em D C Em Am Em B7 B7 Em G D Am C B7 Em Em'.split())
-s.inst(0,68,96,75,70); s.inst(1,46,78,70,48); s.inst(2,49,66,95,60); s.inst(3,42,72,75,56); s.inst(4,8,60,100,90)
-om=['B4:2 E5:1 F#5:1','G5:1.5 F#5:.5 E5:1 D5:1','E5:3 C5:1','B4:4','C5:1 E5:1 A5:2','G5:1 F#5:1 E5:2','D#5:2 F#5:1 B5:1','A5:2 F#5:2',
-    'G5:2 B5:1 A5:1','G5:1 D5:1 B4:2','A4:1.5 B4:.5 D5:1 F#5:1','E5:3 r:1','E5:1 G5:1 C6:2','B5:1 A5:1 F#5:1 D#5:1','E5:4','r:4']
-for i,b in enumerate(om): s.mel(0,i+1,b,80)
-s.arp(1,52,lo=47,step=.5,pat=(0,1,2,3,4,5,4,2),hum=8); s.pad(2,40,lo=52); s.bass(3,58,2)
-for b,p in ((2,'B6'),(4,'E6'),(6,'G6'),(10,'D6'),(12,'C7'),(14,'B6')): s.mel(4,b,f'r:2 {p}:2',52)
-# ---------------- NIGHT: Starlit Wilds ----------------
-s=Song('night',62,16); songs.append(s)
-s.chords('F Am Bb F Dm C Bb C F Am Dm Bb Gm C F C'.split())
-s.inst(0,10,92,80,64); s.inst(1,46,62,80,44); s.inst(2,49,58,100,64); s.inst(3,73,55,100,84); s.inst(4,42,60,80,60)
-nm=['C6:1 A5:1 F5:1 A5:1','E6:2 C6:2','D6:1 F6:1 D6:1 Bb5:1','C6:4','A5:1 D6:1 F6:1 E6:1','E6:2 G5:2','F5:1 Bb5:1 D6:1 F6:1','E6:4',
-    'F6:1 C6:1 A5:1 C6:1','E6:1.5 D6:.5 C6:2','D6:1 A5:1 F5:2','Bb5:2 D6:2','G5:1 Bb5:1 D6:1 G6:1','E6:2 C6:2','A5:4','G5:4']
-for i,b in enumerate(nm): s.mel(0,i+1,b,72)
-for i,b in enumerate(nm[8:]): s.mel(3,i+9,b,46,sh=-12)
-s.arp(1,44,lo=48,step=1,pat=(0,2,1,2)); s.pad(2,38,lo=53); s.bass(4,48,2)
-# ---------------- SHRINE: Trial ----------------
-s=Song('shrine',100,16); songs.append(s)
-s.chords('C D C D Am Bm Em D F G Em Am F G E E'.split())
-s.inst(0,12,86,60,50); s.inst(1,9,80,80,78); s.inst(2,45,80,50,64); s.inst(3,89,50,100,64); s.inst(4,8,55,90,90)
-gm=['E6:1 r:.5 G6:.5 B6:1 A6:1','F#6:2 D6:2','E6:1 G6:1 C7:1 B6:1','A6:4','C6:1 E6:1 A6:1 G6:1','F#6:2 D6:2','E6:1 B5:1 G6:2','F#6:4',
-    'A6:1 F6:1 C6:2','B6:1 G6:1 D6:2','E6:1 G6:1 B6:2','C7:2 A6:2','A6:1 C7:1 F6:2','G6:1 B6:1 D7:2','G#6:2 E6:2','B6:4']
-for i,b in enumerate(gm): s.mel(1,i+1,b,76,sh=-12)
-for i,b in enumerate(gm[8:]): s.mel(4,i+9,b,44,sh=-12)
-s.arp(0,62,lo=55,step=.5,pat=(0,2,1,3,0,4,1,3),dur=.45,hum=10); s.bass(2,70,2,pat=[(0,1),(2,1,2)]); s.pad(3,40,lo=52)
-# ---------------- COMBAT: Clash ----------------
-s=Song('combat',144,16); songs.append(s)
-s.chords('Dm Dm Bb C Dm Dm Bb A Gm Gm Dm Dm Bb C A A'.split())
-s.inst(0,48,96,45,64); s.inst(1,43,96,40,64); s.inst(2,61,92,55,70); s.inst(3,56,94,55,58); s.inst(4,60,86,60,74); s.inst(5,47,100,50,64); s.inst(6,116,100,45,64); s.inst(9,0,80,40,64)
-for b in range(16):
-    r,q=s.prog[b]; base=12*4+r; pat=[0,0,q[2],0,q[1]+12 if False else q[2]+1 if False else q[1],0,q[2],12]
-    for k,iv in enumerate(pat): s.note(0,b*4+k*.5,.35,base+iv,92 if k%4==0 else 76)
-    for k in range(8): s.note(1,b*4+k*.5,.4,12*2+r,84 if k%2==0 else 66)
-    s.note(5,b*4,.9,12*2+r if r<7 else 12*1+r,104)
-    for t in (0,1.5,2): s.note(6,b*4+t,.5,48,100 if t==0 else 82)
-    s.drum(b*4+1,38,58); s.drum(b*4+3,38,64)
-    if b%4==0: s.drum(b*4,49,88)
-    if b in (7,15):
-        for k in range(8): s.note(5,b*4+2+k*.25,.2,12*2+r,70+k*6)
-stab=[s.voiced(b,58,3) for b in range(4)]
-for b in range(4):
-    for t in (0,1.5): 
-        for p in stab[b]: s.note(2,b*4+t,.5,p,100)
-tm=['D5:1.5 E5:.5 F5:1 A5:1','G5:1.5 F5:.5 E5:2','F5:1 D5:1 Bb4:1 D5:1','C#5:2 E5:2','G5:1.5 A5:.5 Bb5:1 G5:1','D6:2 Bb5:2','A5:1.5 G5:.5 F5:1 E5:1','D5:4',
-    'F5:1 G5:1 Bb5:1 D6:1','C6:1.5 Bb5:.5 A5:1 G5:1','A5:2 C#6:2','E6:2 A5:2']
-for i,b in enumerate(tm): s.mel(3,i+5,b,100)
-for i,b in enumerate(tm[4:]): s.mel(4,i+9,b,86,sh=-12)
-for b in range(12,16):
-    for p in s.voiced(b,55,3): s.note(2,b*4,3.8,p,72)
-# ---------------- BOSS: The Hollow Warden ----------------
-s=Song('boss',156,32); songs.append(s)
-s.chords('Cm Cm Ab Bb Cm Cm Fm G Ab Bb Cm Eb Fm Ab G G Ab Bb Gm Cm Ab Bb G G Fm Gm Ab Bb Cm Ab G G7'.split())
-s.inst(0,48,94,45,64); s.inst(1,52,92,80,64); s.inst(2,61,96,55,70); s.inst(3,19,70,60,64); s.inst(4,57,90,55,50); s.inst(5,47,100,50,64); s.inst(6,116,100,45,64); s.inst(7,53,90,90,64); s.inst(8,43,96,40,64); s.inst(9,0,84,40,64)
-for b in range(32):
-    r,q=s.prog[b]; base=12*4+r
-    for k,iv in enumerate([0,q[2],12,q[2],0,q[1],q[2],12]): s.note(0,b*4+k*.5,.33,base+iv,90 if k%2==0 else 74)
-    for k in range(8): s.note(8,b*4+k*.5,.4,12*2+r,82)
-    s.note(3,b*4,3.9,12*2+r,70); s.note(3,b*4,3.9,12*2+r+7,60)
-    s.note(5,b*4,.9,12*2+r if r<7 else 12*1+r,108); s.note(5,b*4+2,.9,12*2+r if r<7 else 12*1+r,90)
-    for t in (0,.75,2,2.5): s.note(6,b*4+t,.4,48,104 if t==0 else 80)
-    s.drum(b*4+1,38,66); s.drum(b*4+3,38,72)
-    if b%4==0: s.drum(b*4,49,96)
-    if b%8==7:
-        for k in range(8): s.drum(b*4+2+k*.25,38,60+k*7)
-s.pad(1,74,lo=55,n=4)
-bm=['C5:2 Eb5:1 G5:1','F5:1.5 Eb5:.5 D5:2','Eb5:1 C5:1 Ab4:2','Bb4:4','C5:1 G5:1 C6:2','Bb5:1 Ab5:1 G5:2','Ab5:1 G5:1 F5:1 C5:1','B4:4',
-    'C6:2 Ab5:2','D6:2 Bb5:2','Eb6:1.5 D6:.5 C6:1 G5:1','Bb5:4','Ab5:1 C6:1 F6:2','Eb6:1 C6:1 Ab5:2','G5:2 B5:2','D6:4']
-for i,b in enumerate(bm): s.mel(2,i+1,b,104)
-cm='Eb5 F5 D5 G5 C6 D6 B5 B5 Ab5 Bb5 C6 D6 Eb6 C6 B5 G5'.split()
-for i,p in enumerate(cm): s.mel(7,i+17,f'{p}:4',96)
-for b in range(16,32):
-    for t in (0,1.5,3):
-        for p in s.voiced(b,48,3): s.note(4,b*4+t,.45,p,92)
 
-only=sys.argv[1:]
-os.makedirs('out',exist_ok=True)
-for s in songs:
-    if only and s.name not in only: continue
-    s.render(f'out/{s.name}.mp3')
+# ---------------- mixing ----------------
+def readwav(p):
+    w = wave.open(p); a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).reshape(-1, 2).astype(np.float32) / 32768; return a
+
+
+def hall_ir(sec=3.4, seed=7):
+    """synthetic concert hall: dense early reflections, then a diffuse tail whose highs die
+    sooner than its lows (three bands with their own decay), decorrelated left and right"""
+    rng = np.random.default_rng(seed); n = int(sec * SR); t = np.arange(n) / SR
+    bands = [(None, 300, 2.9), (300, 2500, 2.3), (2500, None, 1.1)]  # (lo, hi, RT60 seconds)
+    ir = np.zeros((n, 2), np.float32)
+    for c in range(2):
+        noise = rng.standard_normal(n)
+        tail = np.zeros(n)
+        for lo, hi, rt in bands:
+            x = noise
+            if lo: x = sosfilt(butter(2, lo, 'high', fs=SR, output='sos'), x)
+            if hi: x = sosfilt(butter(2, hi, 'low', fs=SR, output='sos'), x)
+            tail += x * np.exp(-6.91 * t / rt)
+        build = np.clip((t - .018) / .06, 0, 1) ** 1.5  # diffuse field builds up after the early reflections
+        ir[:, c] = tail * build * .9
+        for k in range(24):
+            d = int(SR * (.006 + rng.uniform(0, .07)))
+            ir[d, c] += rng.uniform(.15, .5) * np.exp(-d / SR / .05) * (1 if rng.random() > .5 else -1)
+    ir = sosfilt(butter(2, 120, 'high', fs=SR, output='sos'), ir, axis=0)
+    return (ir / np.sqrt(np.sum(ir ** 2) / 2)).astype(np.float32)
+
+
+def shelf(a, f, db, kind):
+    """RBJ shelving biquad"""
+    A = 10 ** (db / 40); w = 2 * np.pi * f / SR; cw, sw = np.cos(w), np.sin(w); al = sw / 2 * np.sqrt(2)
+    sA = 2 * np.sqrt(A) * al
+    if kind == 'low':
+        b = [A * ((A + 1) - (A - 1) * cw + sA), 2 * A * ((A - 1) - (A + 1) * cw), A * ((A + 1) - (A - 1) * cw - sA)]
+        aa = [(A + 1) + (A - 1) * cw + sA, -2 * ((A - 1) + (A + 1) * cw), (A + 1) + (A - 1) * cw - sA]
+    else:
+        b = [A * ((A + 1) + (A - 1) * cw + sA), -2 * A * ((A - 1) + (A + 1) * cw), A * ((A + 1) + (A - 1) * cw - sA)]
+        aa = [(A + 1) - (A - 1) * cw + sA, 2 * ((A - 1) - (A + 1) * cw), (A + 1) - (A - 1) * cw - sA]
+    sos = np.array([[b[0] / aa[0], b[1] / aa[0], b[2] / aa[0], 1, aa[1] / aa[0], aa[2] / aa[0]]])
+    return sosfilt(sos, a, axis=0)
+
+
+def peak(a, f, db, q=1.0):
+    A = 10 ** (db / 40); w = 2 * np.pi * f / SR; al = np.sin(w) / (2 * q); cw = np.cos(w)
+    b = [1 + al * A, -2 * cw, 1 - al * A]; aa = [1 + al / A, -2 * cw, 1 - al / A]
+    return sosfilt(np.array([[b[0] / aa[0], b[1] / aa[0], b[2] / aa[0], 1, aa[1] / aa[0], aa[2] / aa[0]]]), a, axis=0)
+
+
+def widen(a, k=1.35, haas_ms=0):
+    m = (a[:, 0] + a[:, 1]) / 2; sd = (a[:, 0] - a[:, 1]) / 2 * k
+    out = np.stack([m + sd, m - sd], 1)
+    if haas_ms:
+        d = int(SR * haas_ms / 1000); out[:, 1] = np.concatenate([np.zeros(d), out[:-d, 1]]) * .85 + out[:, 1] * .15
+    return out
+
+
+IR = None
+
+
+def eq(a, hp=None, lp=None):
+    if hp: a = sosfilt(butter(2, hp, 'high', fs=SR, output='sos'), a, axis=0)
+    if lp: a = sosfilt(butter(2, lp, 'low', fs=SR, output='sos'), a, axis=0)
+    return a
+
+
+def compress(a, thr=.3, ratio=1.6, att=.015, rel=.25):
+    lvl = np.sqrt(np.convolve(np.mean(a ** 2, 1), np.ones(int(SR * .02)) / int(SR * .02), 'same'))
+    g = np.ones_like(lvl); over = lvl > thr
+    g[over] = (thr * (lvl[over] / thr) ** (1 / ratio)) / lvl[over]
+    # smooth gain (attack/release approximated by a one-pole on a decimated signal)
+    dec = 64; gd = g[::dec]; out = np.empty_like(gd); cur = 1.0
+    aa = np.exp(-dec / (SR * att)); rr = np.exp(-dec / (SR * rel))
+    for i, x in enumerate(gd):
+        c = aa if x < cur else rr; cur = c * cur + (1 - c) * x; out[i] = cur
+    g = np.repeat(out, dec)[:len(a)]
+    return a * g[:, None]
+
+
+def limit(a, ceil=.89):
+    pk = np.max(np.abs(a), 1); g = np.minimum(1, ceil / np.maximum(pk, 1e-9))
+    k = int(SR * .004); g = -np.convolve(-g, np.ones(k) / k, 'same')  # soften
+    g = np.minimum.reduce([np.roll(g, i) for i in range(0, k, 8)])
+    return np.clip(a * g[:, None], -ceil, ceil)
+
+
+def render(s, out):
+    global IR
+    if IR is None: IR = hall_ir()
+    os.makedirs('build', exist_ok=True)
+    L = s.bars * s.bpb * 60 / s.bpm; n0 = int(round(L * SR)); n1 = 2 * n0
+    dry = None; wet = None
+    for name, I in s.ins.items():
+        mid = f'build/{s.name}_{name}.mid'; wav = f'build/{s.name}_{name}.wav'
+        s.midi(name, mid)
+        subprocess.run(['fluidsynth', '-ni', '-R', '0', '-C', '0', '-g', '0.5', '-r', str(SR), '-F', wav, SF, mid], check=True, capture_output=True)
+        a = readwav(wav)
+        patch = 'kit' if I.ch == 9 else (I.lib or AUTO.get((I.bank, I.prog)))
+        real = USE_VSCO and patch
+        if real:
+            notes, expr = s.perform(name); tot = len(a); spb = 60 / s.bpm
+            if patch == 'kit':
+                b = np.zeros((tot, 2), np.float32)
+                for p in sorted({n[2] for n in notes}):
+                    if p in KIT: b += vsco.render(KIT[p], [n for n in notes if n[2] == p], tot, spb, I.pan)
+            else:
+                b = vsco.render(patch, notes, tot, spb, I.pan, expr)
+            # same loudness as the soundfont part it replaces, so the arrangement keeps its balance
+            ra = np.sqrt(np.mean(a ** 2)); rb = np.sqrt(np.mean(b ** 2))
+            a = b * (ra / max(rb, 1e-9))
+        a = eq(a, I.hp, I.lp) * I.gain
+        if real and patch in ('cb', 'cb_sp', 'cb_pz', 'tuba'): a = shelf(eq(a, 38), 90, 1.5, 'low')  # weight under the orchestra
+        if real and patch in ('vln', 'tpt'): a = shelf(peak(a, 2800, -2, 1.0), 9000, -2, 'high')  # no glassy top on loud violins and trumpet
+        if real and patch in ('vc', 'vla', 'vc_sp', 'vla_sp', 'vla_tr'): a = peak(a, 260, -2.5, .9)  # keep the low mids clear
+        if not real and (I.prog in (56, 57, 60, 61) or name.endswith('_v1')):
+            a = peak(a, 3100, -3, 1.1)
+        if I.prog in (48, 49, 44, 52, 53, 89) and not real or patch in ('vln', 'vla', 'vln_tr', 'vla_tr'):  # ensembles: wider, slightly scooped low-mids so they do not mud up the middle
+            a = widen(peak(a, 280, -3, .9), 1.3)
+        if I.prog in (8, 9, 11, 12):  # bells and mallets: tame the brittle top
+            a = shelf(a, 3500, -6, 'high') * .8
+        need = 3 * n0 + SR * 4
+        if len(a) < need: a = np.vstack([a, np.zeros((need - len(a), 2), np.float32)])
+        a = a[:need]
+        dry = a if dry is None else dry + a
+        send = a * I.rev
+        wet = send if wet is None else wet + send
+    pre = int(SR * .022)
+    wet = eq(wet, 220)  # no low-end wash in the hall
+    wet = np.vstack([np.zeros((pre, 2), np.float32), wet])[:len(dry)]
+    rv = np.stack([fftconvolve(wet[:, c], IR[:, c])[:len(dry)] for c in range(2)], 1) * .36
+    mix = dry + rv
+    seg = mix[n0:n1].copy()  # middle loop: its start already carries the previous loop's tails
+    seg = eq(seg, 30, 16500)
+    seg = shelf(seg, 140, 2.5, 'low'); seg = peak(seg, 420, -1.5, .8); seg = peak(seg, 3000, -2.5, 1.0); seg = shelf(seg, 7500, -3, 'high')
+    seg = compress(seg)
+    rms = np.sqrt(np.mean(seg ** 2)); seg *= s.target / max(rms, 1e-6)
+    seg = limit(seg)
+    o = wave.open(f'build/{s.name}_loop.wav', 'wb'); o.setnchannels(2); o.setsampwidth(2); o.setframerate(SR)
+    o.writeframes((seg * 32767).astype(np.int16).tobytes()); o.close()
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', f'build/{s.name}_loop.wav', '-codec:a', 'libmp3lame', '-q:a', '4', out], check=True)
+    print(s.name, f'{L:.1f}s', os.path.getsize(out) // 1024, 'KB', 'peak', round(float(np.max(np.abs(seg))), 3))
+
+
+if __name__ == '__main__':
+    only = sys.argv[1:]
+    os.makedirs('out', exist_ok=True)
+    for make in SONGS:
+        s = make(Song)
+        if only and s.name not in only: continue
+        render(s, f'out/{s.name}.mp3')
