@@ -25,7 +25,7 @@ async function starLaunch(o) {
   if (SPACE.ride || !G.started) return; SPACE.ride = true;
   if (P.aim) aimEnd(false); leavePlanet();
   const from = P.pos.clone(), S = o.S.clone(), T = o.T.clone(), Cp = o.ctrl.clone(), cam = camera.position.clone(), look = S.clone();
-  const pull = .95, charge = .85, fly = o.fly || 3.6, star = o.star, t0 = G.time0, fov0 = 58;
+  const pull = .95, charge = .85, fly = o.fly || 3.6, star = o.star, t0 = G.time0, fov0 = cfg.fov || 60;
   P.riding = true; P.onGround = false; P.vel.set(0, 0, 0); P.gliding = false; P.atk = 0; P.charge = 0; G.cine = true; document.body.classList.add('cine');
   const side = _tA.copy(T).sub(S); side.y = 0; if (side.lengthSq() < 1) side.set(1, 0, 0); side.normalize(); const sd = new V3(-side.z, 0, side.x), a0 = Math.atan2(sd.z, sd.x);
   let flashed = false, boomed = false; const pal = [0xffe07a, 0x9fe0ff, 0xffa0d8, 0xb8ff9a, 0xfff6d8];
@@ -67,7 +67,7 @@ async function starLaunch(o) {
   shock(_tA.copy(T).addScaledVector(o.planet ? planetUp(o.planet, T) : UP_Y, .4), 10); spawnBurst(T.x, T.y + .4, T.z, 0xfff0c0, 26, 6, .12); SFX.land && SFX.land(); heroOneShot('Jump_Land', .5);
   await untilGame(.45);
   G.cine = false; G.cineCam = null; document.body.classList.remove('cine'); grassC.x = 1e9; SPACE.ride = false;
-  if (o.title) banner(o.title, o.sub || '', 3.4); SFX.chime(); tryLock(true);
+  if (o.title) banner(o.title, o.sub || '', 3.4); SFX.crystal(); tryLock(true);
   if (o.after) await o.after();
 }
 function rideStar(up) {
@@ -203,7 +203,7 @@ function planetCam(dt) {
   const want = _tB.copy(tgt).addScaledVector(PCAM.fwd, -Math.cos(pit) * dist).addScaledVector(up, Math.sin(pit) * dist);
   const wd = want.distanceTo(w.c), wr = surfR(w, _tC.copy(want).sub(w.c).normalize()) + .6; if (wd < wr) want.copy(w.c).addScaledVector(_tC, wr);
   if (!PCAM.pos) PCAM.pos = want.clone(); PCAM.pos.lerp(want, 1 - Math.exp(-10 * dt));
-  camera.position.copy(PCAM.pos); camera.up.copy(PCAM.up); camera.lookAt(tgt); setFov(lerp(camera.fov, 60, 1 - Math.exp(-6 * dt)));
+  camera.position.copy(PCAM.pos); camera.up.copy(PCAM.up); camera.lookAt(tgt); setFov(lerp(camera.fov, cfg.fov || 60, 1 - Math.exp(-6 * dt)));
 }
 
 /* ---------- cutscenes ---------- */
@@ -245,7 +245,7 @@ async function shardGet(w) {
 }
 async function lightHeart(w) {
   G.rewards['lit_' + w.id] = 1; const H = SPACE.heart.position, t0 = G.time0;
-  await cineShots([{ d: 2.6, f: k => { const a = k * .9 + w.a; camera.position.set(H.x + Math.cos(a) * 12, H.y + 1 - k * 2, H.z + Math.sin(a) * 12); camera.lookAt(H); if (k > .5 && !SPACE.lit) { SPACE.lit = 1; shock(H, 18); SFX.chime(); } } }]);
+  await cineShots([{ d: 2.6, f: k => { const a = k * .9 + w.a; camera.position.set(H.x + Math.cos(a) * 12, H.y + 1 - k * 2, H.z + Math.sin(a) * 12); camera.lookAt(H); if (k > .5 && !SPACE.lit) { SPACE.lit = 1; shock(H, 18); SFX.crystal(); } } }]);
   SPACE.lit = 0; const n = WORLDS.filter(x => G.rewards['lit_' + x.id]).length; banner('The Heartlight grows', n + ' of 3 shards returned', 2.6); endCine();
 }
 async function keeperTalk() {

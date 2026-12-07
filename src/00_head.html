@@ -197,6 +197,9 @@ body.touch #prompt kbd{display:none}
 #fade.quick{transition:opacity .12s}
 #speed{position:fixed;inset:-20%;pointer-events:none;z-index:79;opacity:0;transition:opacity .35s;background:repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,246,220,0) 0deg,rgba(255,246,220,.22) .5deg,rgba(255,246,220,0) 1.4deg,rgba(255,246,220,0) 4.3deg);-webkit-mask:radial-gradient(circle,transparent 26%,#000 62%);mask:radial-gradient(circle,transparent 26%,#000 62%);animation:speedspin 1.6s linear infinite}
 #speed.on{opacity:1}
+#ffhint{position:fixed;right:22px;bottom:18px;z-index:81;font:600 14px "Alegreya Sans",sans-serif;color:#efe6cf;opacity:0;transition:opacity .4s;pointer-events:none;text-shadow:0 1px 3px #000}
+body.cine #ffhint{opacity:.7}
+body.ff #ffhint{opacity:1;color:#ffd36a}
 @keyframes speedspin{to{transform:rotate(14deg)}}
 #fade.white{background:radial-gradient(circle,#ffffff,#d8f4ff 60%,#9fd8ff)}
 .hrt{transition:transform .2s}
@@ -398,6 +401,7 @@ body.flurry #hurt{opacity:1;box-shadow:inset 0 0 200px rgba(110,190,255,.75);tra
 <div id="over" class="screen hidden"><h1>You have fallen</h1><p>The wilds are cruel, but the Ember remembers you.</p><button class="mbtn main" id="revive">Rise again</button></div>
 <div id="win" class="screen hidden"><h1>The Ember Burns Again</h1><p>The Hollow Warden is gone, and warmth floods back into the wilds. Elder Maren will want to hear of this.</p><div class="stats" id="wstats"></div><button class="mbtn main" id="wcont">Keep exploring</button></div>
 <div id="speed"></div>
+<div id="ffhint">Hold Space to fast-forward</div>
 <div id="fade"></div>
 <div id="loading"><div>Emberveil<div class="bar"><i id="lbar"></i></div><div id="lmsg" style="font:500 13px 'Alegreya Sans';letter-spacing:.05em;opacity:.6;margin-top:10px;text-align:center">Loading the wilds…</div></div></div>
 <script>

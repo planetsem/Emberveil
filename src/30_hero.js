@@ -309,7 +309,7 @@ function updateHero(dt) {
   if (P.swim && P.sta <= 0) P.exhausted = true;
 
   // vertical
-  if (P.swim) { P.vel.y = 0; P.pos.y = lerp(P.pos.y, SEA - .95 + Math.sin(G.time0 * 2.4) * .05, 1 - Math.exp(-8 * dt)); P.onGround = false; P.climb = false; P.gliding = false; }
+  if (P.swim) { P.vel.y = 0; P.pos.y = lerp(P.pos.y, SEA - .3 + Math.sin(G.time0 * 2.4) * .05, 1 - Math.exp(-8 * dt)); P.onGround = false; P.climb = false; P.gliding = false; }
   else if (P.climb) { P.vel.y = 0; }
   else {
     P.vel.y -= GRAV * dt * (P.gliding ? .0 : 1);
@@ -507,6 +507,6 @@ function updateCamera(dt) {
   const gy = groundH(camera.position.x, camera.position.z) + .4; if (camera.position.y < gy) camera.position.y = gy;
   if (CAM.shake > 0) { CAM.shake = Math.max(0, CAM.shake - dt * 1.8); const s = CAM.shake * CAM.shake * .5; camera.position.x += rand(-s, s); camera.position.y += rand(-s, s); }
   camera.lookAt(CAM.tgt);
-  const fov = lerp(60, 44, CAM.aimK) + (Math.hypot(P.vel.x, P.vel.z) > 8.5 ? 4 : 0);
+  const fov = lerp(cfg.fov || 60, 44, CAM.aimK) + (Math.hypot(P.vel.x, P.vel.z) > 8.5 ? 4 : 0);
   CAM.fov = lerp(CAM.fov, fov, 1 - Math.exp(-6 * dt)); if (Math.abs(camera.fov - CAM.fov) > .01) { camera.fov = CAM.fov; camera.updateProjectionMatrix(); }
 }

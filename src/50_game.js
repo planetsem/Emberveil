@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '1.5', d: '2026-12-07', n: ['New wonders in the world: four Drifting Isles float high above the land, each with a waterfall, a chest and an updraft that lifts your Windsail up to them', 'The Fallen Warden, a giant stone colossus half-buried in the hills, can be climbed for its treasure, and a shipwreck lies on the beach at Gull\'s Rest', 'Wildlife: flocks of birds wheel overhead, fish leap from the water and deer herds graze and bolt when you come too close', 'Quality of life: hold Space (or touch the screen) to fast-forward cutscenes; click anywhere on the map to set your own marker, shown as a beam of light and on the minimap; new field-of-view setting', 'Swimming: faster, smoother strokes, you float higher in the water, stamina only drains when you sprint, and you step or climb straight out onto the shore', 'Bow: arrows now fly exactly to the crosshair, with left click to fire while aiming', 'Fixed: the Heartlight cutscene after returning with a Star Shard could stop the game'] },
   { v: '1.4', d: '2026-12-07', n: ['Launch stars: get pulled in, charge up and blast across the sky in a new cinematic, with speed lines and a shockwave', 'Three small worlds to visit from the Orrery, each one walkable all the way around; find their Star Shards and meet Sela, the Star-Keeper', 'Starfall Isle is now on the map and you can fast travel there; the Orrery is no longer visible from the ground'] },
   { v: '1.3', d: '2026-12-04', n: ['Starfall Isle rises far out to the east: cross the Starbridge and touch the great fallen star to ride it up to the Starwell Orrery, a star-keepers\' station in space', 'From the Orrery you can see the whole world below as a planet, with clouds and glowing air', 'Fall off the edge and you plunge all the way back down, burning through the sky to Starfall Isle'] },
   { v: '1.2', d: '2026-12-04', n: ['Sunlight now streams in warm shafts through trees and over hills, with a softer, film-like colour grade', 'Grass parts around you as you walk through it', 'Livelier characters: the hero glances at people, foes and things you can use and leans into turns; villagers turn their heads to watch you pass'] },
@@ -694,11 +695,11 @@ function unlockAll() {
 function saveGame() {
   if (!G.started) return;
   store.set(SAVE, { v: 1, inv: G.inv, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, hp: P.hp, maxHp: P.maxHp, maxSta: P.maxSta, gems: G.gems, arrows: G.arrows, maxArrows: G.maxArrows, potions: G.potions, shards: G.shards, glider: HAS.glider, satchel: G.satchel,
-    quest: G.quest, shrines: G.shrines, towers: G.towers, chests: G.chests, lanterns: G.lanterns, rewards: G.rewards, known: G.known, checkpoint: G.checkpoint, clock: G.clock, day: G.day, stats: G.stats, fog: fogToStr(), bossDone: G.bossDone, warm: G.warm, cuts: null, stars: G.stars, orrery: G.orrery || 0 });
+    quest: G.quest, shrines: G.shrines, towers: G.towers, chests: G.chests, lanterns: G.lanterns, rewards: G.rewards, known: G.known, checkpoint: G.checkpoint, clock: G.clock, day: G.day, stats: G.stats, fog: fogToStr(), bossDone: G.bossDone, warm: G.warm, cuts: null, stars: G.stars, orrery: G.orrery || 0, pin: G.pin || null });
 }
 function loadGame(d) {
   P.pos.set(...d.pos); P.yaw = d.yaw; P.maxHp = d.maxHp; P.hp = Math.max(4, d.hp); P.maxSta = d.maxSta; P.sta = P.maxSta;
-  Object.assign(G, { gems: d.gems, arrows: d.arrows, maxArrows: d.maxArrows, potions: d.potions, shards: d.shards, satchel: d.satchel, quest: d.quest, shrines: d.shrines, towers: d.towers, chests: d.chests, lanterns: d.lanterns, rewards: d.rewards || {}, known: d.known || {}, checkpoint: d.checkpoint, clock: d.clock, day: d.day, stats: d.stats, bossDone: d.bossDone, warm: d.warm || 0, stars: d.stars || {}, orrery: d.orrery || 0 });
+  Object.assign(G, { gems: d.gems, arrows: d.arrows, maxArrows: d.maxArrows, potions: d.potions, shards: d.shards, satchel: d.satchel, quest: d.quest, shrines: d.shrines, towers: d.towers, chests: d.chests, lanterns: d.lanterns, rewards: d.rewards || {}, known: d.known || {}, checkpoint: d.checkpoint, clock: d.clock, day: d.day, stats: d.stats, bossDone: d.bossDone, warm: d.warm || 0, stars: d.stars || {}, orrery: d.orrery || 0, pin: d.pin || null });
   HAS.glider = !!d.glider; fogFromStr(d.fog); G.inv = d.inv || newInventory();
   applyWorldState();
 }
@@ -883,7 +884,7 @@ function drawMini(o) {
   ctx.drawImage(mapCanvas, sx, sy, span * k, span * k, 0, 0, W, W);
   drawIsleMini(ctx, W, sc);
   ctx.drawImage(fogCanvas, sx, sy, span * k, span * k, 0, 0, W, W);
-  mapMarkers(ctx, toXY, 9, inV); }
+  mapMarkers(ctx, toXY, 9, inV); if (G.pin) { let [x, y] = toXY(G.pin.x, G.pin.z); const dx = x - W / 2, dy = y - W / 2, d = Math.hypot(dx, dy); if (d > W / 2 - 12) { x = W / 2 + dx / d * (W / 2 - 12); y = W / 2 + dy / d * (W / 2 - 12); } drawPin(ctx, x, y, 11); } }
   ENEMIES.forEach(e => { if (!e.alive || !['chase', 'windup', 'attack', 'alert'].includes(e.state)) return; const [x, y] = toXY(e.x, e.z); if (inV(x, y)) { ctx.fillStyle = '#e0483e'; ctx.beginPath(); ctx.arc(x, y, 3, 0, TAU); ctx.fill(); } });
   if (o.x !== undefined) { let [x, y] = toXY(o.x, o.z); const dx = x - W / 2, dy = y - W / 2, d = Math.hypot(dx, dy); if (d > W / 2 - 12) { x = W / 2 + dx / d * (W / 2 - 12); y = W / 2 + dy / d * (W / 2 - 12); } drawIcon(ctx, 'goal', x, y, 13); }
   // camera cone + player
@@ -909,14 +910,15 @@ function renderMenu() {
   $$('#mtabs button').forEach(b => b.onclick = () => { menuTab = b.dataset.t; SFX.ui(); renderMenu(); });
   const B = $('#mbody');
   if (menuTab === 'map') {
-    B.innerHTML = `<canvas id="bigmap" width="900" height="900"></canvas><div class="maplegend"><span><i style="background:#ff8a3d"></i>Shrine</span><span><i style="background:#6fd0ff"></i>Shrine complete</span><span><i style="background:#efe6cf"></i>Watchtower / village</span><span><i style="background:#ffd23a"></i>Objective</span><span>Click a lit tower, finished shrine or the village to fast travel</span></div>`;
+    B.innerHTML = `<canvas id="bigmap" width="900" height="900"></canvas><div class="maplegend"><span><i style="background:#ff8a3d"></i>Shrine</span><span><i style="background:#6fd0ff"></i>Shrine complete</span><span><i style="background:#efe6cf"></i>Watchtower / village</span><span><i style="background:#ffd23a"></i>Objective</span><span>Click a lit tower, finished shrine or the village to fast travel · click anywhere else to place or remove your own marker</span></div>`;
     drawBigMap();
+    $('#bigmap').oncontextmenu = e => { e.preventDefault(); const r = e.target.getBoundingClientRect(); togglePin((e.clientX - r.left) / r.width * WS - HALF, (e.clientY - r.top) / r.height * WS - HALF); };
     $('#bigmap').onclick = e => {
       const r = e.target.getBoundingClientRect(), cx = (e.clientX - r.left) / r.width * e.target.width, cy = (e.clientY - r.top) / r.height * e.target.height;
       if (isleInsetHit(cx, cy)) { if (!G.known.isle) { toast('You have not been to Starfall Isle yet'); return; } if (G.arenaLock || G.trial) { toast('You cannot travel right now'); return; } fastTravel({ x: ISLE.x - 8, z: ISLE.z, id: 'isle', n: 'Starfall Isle' }); return; }
       const mx = (e.clientX - r.left) / r.width * WS - HALF, mz = (e.clientY - r.top) / r.height * WS - HALF;
       const pts = [{ x: VILLAGE.x, z: VILLAGE.z, id: 'village', n: 'Meadowrest' }, ...TOWERS.filter(t => G.towers[t.id]).map(t => ({ x: t.x, z: t.z, id: t.id, n: t.name })), ...SHRINES.filter(s => G.shrines[s.id]).map(s => ({ x: s.x, z: s.z, id: s.id, n: s.name }))];
-      const p = pts.find(p => Math.hypot(p.x - mx, p.z - mz) < 30); if (!p) return;
+      const p = pts.find(p => Math.hypot(p.x - mx, p.z - mz) < 30); if (!p) { togglePin(mx, mz); return; }
       if (G.arenaLock || G.trial) { toast('You cannot travel right now'); return; }
       fastTravel(p);
     };
@@ -974,14 +976,14 @@ function drawBigMap() {
   ctx.font = '800 21px "Alegreya SC",serif'; ctx.textAlign = 'center'; if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
   REGIONS.forEach(r => { const fi = Math.floor((r.z + HALF) / (WS / FOGN)) * FOGN + Math.floor((r.x + HALF) / (WS / FOGN)); if (!FOG[fi]) return; const [x, y] = toXY(r.x, r.z); ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(246,238,216,.85)'; ctx.lineWidth = 5; ctx.strokeText(r.name.toUpperCase(), x, y - 18); ctx.fillStyle = 'rgba(52,36,22,.9)'; ctx.fillText(r.name.toUpperCase(), x, y - 18); });
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-  mapMarkers(ctx, toXY, 13, () => true); drawIsleInset(ctx, W);
+  mapMarkers(ctx, toXY, 13, () => true); drawIsleInset(ctx, W); if (G.pin) { const [x, y] = toXY(G.pin.x, G.pin.z); drawPin(ctx, x, y, 15); }
   const o = objective(); if (o.x !== undefined) { const [x, y] = toXY(o.x, o.z); drawIcon(ctx, 'goal', x, y + 22, 16); }
   const [px, py] = toXY(P.pos.x, P.pos.z); ctx.save(); ctx.translate(px, py); ctx.rotate(-P.yaw + Math.PI); ctx.fillStyle = '#ffd23a'; ctx.strokeStyle = '#14110d'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(9, 10); ctx.lineTo(0, 5); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
 }
 function renderSettings(B) {
   const seg = (id, opts, val) => `<div class="seg" data-s="${id}">${opts.map(([v, n]) => `<button data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${n}</button>`).join('')}</div>`;
   const rng = (id, min, max, step, val, fmt) => `<div style="display:flex;gap:10px;align-items:center"><input type="range" data-r="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><span style="min-width:60px;font-weight:700" data-rv="${id}">${fmt(val)}</span></div>`;
-  const F = { scale: v => Math.round(v * 100) + '%', grass: v => v == 0 ? 'Off' : Math.round(v / 1000) + 'k', view: v => v + ' m', music: v => Math.round(v * 100) + '%', sfx: v => Math.round(v * 100) + '%', sens: v => (+v).toFixed(1) + '×' };
+  const F = { scale: v => Math.round(v * 100) + '%', grass: v => v == 0 ? 'Off' : Math.round(v / 1000) + 'k', view: v => v + ' m', music: v => Math.round(v * 100) + '%', sfx: v => Math.round(v * 100) + '%', sens: v => (+v).toFixed(1) + '×', fov: v => Math.round(v) + '°' };
   B.innerHTML = `<div class="sh">Graphics</div>
   <div class="setrow"><label>Preset</label>${seg('preset', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], cfg.preset)}</div>
   <div class="setrow"><label>Resolution</label>${rng('scale', .4, 1.5, .05, gfx.scale, F.scale)}</div>
@@ -996,6 +998,7 @@ function renderSettings(B) {
   <div class="setrow"><label>Music</label>${rng('music', 0, 1, .05, cfg.music, F.music)}</div>
   <div class="setrow"><label>Effects</label>${rng('sfx', 0, 1, .05, cfg.sfx, F.sfx)}</div>
   <div class="sh">Controls</div>
+  <div class="setrow"><label>Field of view</label>${rng('fov', 50, 85, 1, cfg.fov || 60, F.fov)}</div>
   <div class="setrow"><label>Camera speed</label>${rng('sens', .3, 2.5, .1, cfg.sens, F.sens)}</div>
   <div class="setrow"><label>Invert camera Y</label>${seg('invertY', [[true, 'On'], [false, 'Off']], cfg.invertY)}</div>
   <div class="sh">Save data</div>
@@ -1007,7 +1010,7 @@ function renderSettings(B) {
     else { gfx[id] = v; applyGfx(); }
     saveCfg(); SFX.ui(); renderSettings(B);
   }));
-  $$('#mbody input[type=range]').forEach(r => { r.oninput = () => { const id = r.dataset.r, v = +r.value; B.querySelector(`[data-rv="${id}"]`).textContent = F[id](v); if (['music', 'sfx', 'sens'].includes(id)) { cfg[id] = v; setVolumes(); } else { gfx[id] = v; } }; r.onchange = () => { if (!['music', 'sfx', 'sens'].includes(r.dataset.r)) applyGfx(); saveCfg(); }; });
+  $$('#mbody input[type=range]').forEach(r => { r.oninput = () => { const id = r.dataset.r, v = +r.value; B.querySelector(`[data-rv="${id}"]`).textContent = F[id](v); if (['music', 'sfx', 'sens', 'fov'].includes(id)) { cfg[id] = v; setVolumes(); } else { gfx[id] = v; } }; r.onchange = () => { if (!['music', 'sfx', 'sens', 'fov'].includes(r.dataset.r)) applyGfx(); saveCfg(); }; });
   $('#delSave').onclick = e => { if (e.target.dataset.sure) { store.del(SAVE); location.reload(); } else { e.target.dataset.sure = 1; e.target.textContent = 'Click again to delete everything'; } };
 }
 
@@ -1123,7 +1126,7 @@ function loop(now) {
   const rdt = Math.min(.05, (now - last) / 1000); last = now;
   fpsAcc += rdt; fpsN++; if (fpsAcc > .5) { fpsShown = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; const f = $('#fps'); f.classList.toggle('hidden', !cfg.fps); if (cfg.fps) f.textContent = `${Math.round(fpsShown)} fps · ${Math.round(gfx.scale * autoScale * 100)}%`;
     if (cfg.auto && G.started && !G.paused) { autoT++; if (autoT > 3) { if (fpsShown < 34 && autoScale > .75) { autoScale = Math.max(.75, autoScale - .05); applyRes(); autoT = 0; } else if (fpsShown > 57 && autoScale < 1) { autoScale = Math.min(1, autoScale + .05); applyRes(); autoT = 0; } } } }
-  G.time0 += rdt; if (inp.atk) inp.atkHeld = (inp.atkHeld || 0) + rdt;
+  G.ff = G.cine && !G.dialog && !G.paused && (keys.Space || G.ffTouch); G.time0 += rdt * (G.ff ? 6 : 1); if (inp.atk) inp.atkHeld = (inp.atkHeld || 0) + rdt;
   let dt = rdt;
   if (G.hitstop > 0) { G.hitstop -= rdt; dt *= .06; }
   if (G.slow > 0) { G.slow -= rdt; dt *= .3; }

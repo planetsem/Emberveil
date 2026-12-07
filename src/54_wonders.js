@@ -140,12 +140,13 @@ function makeDeer(stag) {
   for (const [lx, lz] of [[-.22, .55], [.22, .55], [-.22, -.6], [.22, -.6]]) { const leg = new THREE.Group(); leg.position.set(lx, .9, lz); g.add(leg); M(new THREE.CylinderGeometry(.06, .045, .9, 6), deerMat, 0, -.45, 0, leg); legs.push(leg); }
   g.traverse(m => { if (m.isMesh) m.castShadow = true; }); scene.add(g); return { g, neck, head, legs };
 }
-for (const [hx, hz, n] of [[-40, 60, 4], [220, 180, 3], [-320, 40, 3]]) for (let i = 0; i < n; i++) { const d = makeDeer(i === 0); const x = hx + wr(-8, 8), z = hz + wr(-8, 8); d.x = x; d.z = z; d.home = { x: hx, z: hz }; d.yaw = wrand() * TAU; d.st = 'graze'; d.t = wr(1, 5); d.ph = wrand() * 10; d.sp = 0; DEER.push(d); }
+function dryNear(x, z, need) { for (let r = 0; r < 200; r += 4) for (let a = 0; a < TAU; a += .3) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (groundH(px, pz) > need) return [px, pz]; } return [x, z]; }
+for (let [hx, hz, n] of [[-40, 60, 4], [220, 180, 3], [-320, 40, 3]]) { [hx, hz] = dryNear(hx, hz, 2.5); for (let i = 0; i < n; i++) { const d = makeDeer(i === 0); let x = hx + wr(-8, 8), z = hz + wr(-8, 8); if (groundH(x, z) < 1) [x, z] = dryNear(x, z, 1); d.x = x; d.z = z; d.home = { x: hx, z: hz }; d.yaw = wrand() * TAU; d.st = 'graze'; d.t = wr(1, 5); d.ph = wrand() * 10; d.sp = 0; DEER.push(d); } }
 
 /* ---------- per frame ---------- */
 let wonderMsgT = 0;
 function updateWonders(dt) {
-  if (!G.started) return; const t = G.time0;
+  if (!G.started) return; updatePin(); const t = G.time0;
   fallMat.uniforms.uT.value = t;
   // updrafts
   for (const d of DRAFTS) { const pa = d.pts.geometry.attributes.position, H = d.y1 - d.y0;
@@ -182,3 +183,17 @@ function updateWonders(dt) {
     const bob = d.sp > 4 ? Math.abs(Math.sin(d.ph)) * .25 : 0; d.g.position.set(d.x, groundH(d.x, d.z) + bob, d.z); d.g.rotation.y = d.yaw; }
 }
 const _wv = new V3();
+
+/* ---------- quality of life: your own map marker, shown as a beam of light ---------- */
+const PIN_BEAM = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 160, 12, 1, true).translate(0, 80, 0), new THREE.MeshBasicMaterial({ color: 0xff7a4a, transparent: true, opacity: .3, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
+PIN_BEAM.visible = false; scene.add(PIN_BEAM);
+function togglePin(x, z) { if (G.pin && Math.hypot(G.pin.x - x, G.pin.z - z) < 25) G.pin = null; else G.pin = { x, z }; SFX.ui(); drawBigMap(); }
+function drawPin(c, x, y, s) { c.save(); c.translate(x, y); c.fillStyle = '#ff6a3a'; c.strokeStyle = '#14110d'; c.lineWidth = 1.8; c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(-s * .7, -s * .7, -s * .55, -s * 1.5, 0, -s * 1.5); c.bezierCurveTo(s * .55, -s * 1.5, s * .7, -s * .7, 0, 0); c.fill(); c.stroke(); c.fillStyle = '#fff3e0'; c.beginPath(); c.arc(0, -s * 1.05, s * .22, 0, TAU); c.fill(); c.restore(); }
+function updatePin() {
+  document.body.classList.toggle('ff', !!G.ff);
+  PIN_BEAM.visible = !!G.pin && !ORB.on; if (!G.pin) return;
+  PIN_BEAM.position.set(G.pin.x, groundH(G.pin.x, G.pin.z), G.pin.z); PIN_BEAM.material.opacity = .22 + Math.sin(G.time0 * 3) * .08;
+  if (Math.hypot(P.pos.x - G.pin.x, P.pos.z - G.pin.z) < 8) { G.pin = null; toast('You reached your marker'); SFX.crystal(); }
+}
+addEventListener('touchstart', () => { if (G.cine) G.ffTouch = true; }, { passive: true });
+addEventListener('touchend', () => { G.ffTouch = false; }, { passive: true });
