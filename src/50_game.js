@@ -877,12 +877,13 @@ function drawMini(o) {
   const ctx = miniCtx, W = 200, sc = 1.0; // px per meter
   ctx.save(); ctx.clearRect(0, 0, W, W); ctx.beginPath(); ctx.arc(W / 2, W / 2, W / 2, 0, TAU); ctx.clip();
   const span = W / sc, k = MAPN / WS, sx = (P.pos.x + HALF - span / 2) * k, sy = (P.pos.z + HALF - span / 2) * k;
-  ctx.fillStyle = '#8fb8c4'; ctx.fillRect(0, 0, W, W);
+  const toXY = (x, z) => [W / 2 + (x - P.pos.x) * sc, W / 2 + (z - P.pos.z) * sc], inV = (x, y) => Math.hypot(x - W / 2, y - W / 2) < W / 2 - 4;
+  if (ORB.on) { ctx.fillStyle = '#0b0d26'; ctx.fillRect(0, 0, W, W); for (let i = 0; i < 60; i++) { ctx.fillStyle = `rgba(255,245,220,${.3 + (i * 37 % 7) / 10})`; ctx.fillRect((i * 73.3 - P.pos.x * .2) % W + (i * 73.3 - P.pos.x * .2 < 0 ? W : 0), (i * 41.7 - P.pos.z * .2) % W + (i * 41.7 - P.pos.z * .2 < 0 ? W : 0), 1.6, 1.6); } }
+  else { ctx.fillStyle = '#8fb8c4'; ctx.fillRect(0, 0, W, W);
   ctx.drawImage(mapCanvas, sx, sy, span * k, span * k, 0, 0, W, W);
   drawIsleMini(ctx, W, sc);
   ctx.drawImage(fogCanvas, sx, sy, span * k, span * k, 0, 0, W, W);
-  const toXY = (x, z) => [W / 2 + (x - P.pos.x) * sc, W / 2 + (z - P.pos.z) * sc], inV = (x, y) => Math.hypot(x - W / 2, y - W / 2) < W / 2 - 4;
-  mapMarkers(ctx, toXY, 9, inV);
+  mapMarkers(ctx, toXY, 9, inV); }
   ENEMIES.forEach(e => { if (!e.alive || !['chase', 'windup', 'attack', 'alert'].includes(e.state)) return; const [x, y] = toXY(e.x, e.z); if (inV(x, y)) { ctx.fillStyle = '#e0483e'; ctx.beginPath(); ctx.arc(x, y, 3, 0, TAU); ctx.fill(); } });
   if (o.x !== undefined) { let [x, y] = toXY(o.x, o.z); const dx = x - W / 2, dy = y - W / 2, d = Math.hypot(dx, dy); if (d > W / 2 - 12) { x = W / 2 + dx / d * (W / 2 - 12); y = W / 2 + dy / d * (W / 2 - 12); } drawIcon(ctx, 'goal', x, y, 13); }
   // camera cone + player

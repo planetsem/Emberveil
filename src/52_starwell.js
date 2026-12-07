@@ -251,7 +251,7 @@ function updateStarwell(dt) {
   if (SPACE.spark) SPACE.spark.material.opacity = .65 + Math.sin(t * 1.7) * .25;
   // falling off the Orrery without the glider: a plunge all the way back down to the island
   if (!SPACE.ride && !P.dead && !P.planet && near && !P.gliding && P.fallStart > ISLE.top + 100 && P.pos.y < P.fallStart - 22) plunge();
-  STAR_U.uT.value = t; updateShooting(dt); updateOrb(dt); updateTravel(dt);
+  STAR_U.uT.value = t; updateShooting(dt); updateOrb(dt); updateTravel(dt); updateWonders(dt);
   if (SPACE.gal) SPACE.gal.material.opacity = SPACE.k * .9;
 }
 async function plunge() {
