@@ -270,7 +270,7 @@ function updateHero(dt) {
 
   let speed = 5.4;
   if (sprint) speed = 9.2; if (P.shield) speed = 2.6; if (P.aim) speed = 2.8; if (P.exhausted) speed = 3.2; if (P.charge > 0) speed = 1.6;
-  if (P.swim) speed = sprint ? 6.2 : 4;
+  if (P.swim) speed = (sprint ? 6.2 : 4) * (G.pearls && G.pearls.charm ? 1.25 : 1);
   if (G.buff && G.buff.type === 'swift') speed *= 1.25; if (heavyWeapon && G.inv && heavyWeapon() && P.atk > 0) speed *= .6;
   const target = mv.clone().multiplyScalar(speed);
 
@@ -309,7 +309,12 @@ function updateHero(dt) {
   if (P.swim && P.sta <= 0) P.exhausted = true;
 
   // vertical
-  if (P.swim) { P.vel.y = 0; P.pos.y = lerp(P.pos.y, SEA - .3 + Math.sin(G.time0 * 2.4) * .05, 1 - Math.exp(-8 * dt)); P.onGround = false; P.climb = false; P.gliding = false; }
+  if (P.swim) { P.vel.y = 0; P.onGround = false; P.climb = false; P.gliding = false;
+    // diving: hold roll (F / L) to swim down, hold jump (Space) to swim up, otherwise drift slowly to the surface
+    const down = (keys.KeyF || keys.KeyL || inp.dive) && depth > 2.4 && !P.exhausted, up = keys.Space || inp.rise;
+    P.dvy = lerp(P.dvy || 0, down ? -3.6 : up ? 3.8 : (P.pos.y < SEA - .7 ? .45 : 0), 1 - Math.exp(-4 * dt));
+    if (P.pos.y < SEA - .6 || P.dvy < -.2) { P.pos.y = clamp(P.pos.y + P.dvy * dt, floor + .55, SEA - .3); if (P.pos.y > SEA - .62 && P.dvy > 0) { P.dvy = 0; spawnBurst(P.pos.x, SEA, P.pos.z, 0xcfeeff, 10, 3, .1); SFX.splash(); } }
+    else { P.dvy = Math.min(P.dvy, 0); P.pos.y = lerp(P.pos.y, SEA - .3 + Math.sin(G.time0 * 2.4) * .05, 1 - Math.exp(-8 * dt)); } }
   else if (P.climb) { P.vel.y = 0; }
   else {
     P.vel.y -= GRAV * dt * (P.gliding ? .0 : 1);
@@ -321,7 +326,8 @@ function updateHero(dt) {
   const nx = P.pos.x + P.vel.x * dt, nz = P.pos.z + P.vel.z * dt;
   let climbing = false;
   // reaching the shore: step out onto low banks, climb out where it is steep
-  if (P.swim && mlen > .1) { const ax = mv.x / mlen, az = mv.z / mlen, f1 = getFloor(P.pos.x + ax * .9, P.pos.z + az * .9, SEA + 2);
+  P.under = P.swim && P.pos.y < SEA - .9; updateBreath(dt);
+  if (P.swim && !P.under && mlen > .1) { const ax = mv.x / mlen, az = mv.z / mlen, f1 = getFloor(P.pos.x + ax * .9, P.pos.z + az * .9, SEA + 2);
     if (f1 > SEA - .45 && f1 < SEA + .9) { P.pos.set(P.pos.x + ax * .5, f1, P.pos.z + az * .5); P.swim = false; P.onGround = true; P.vel.y = 0; heroOneShot('Jump_Land', .3); }
     else if (f1 >= SEA + .9 && !P.exhausted) { P.swim = false; P.climb = true; P.pos.y = SEA - .3; } }
   if ((P.onGround || P.climb) && !P.swim && mlen > .1 && P.roll <= 0 && P.atk === 0) {
@@ -505,6 +511,7 @@ function updateCamera(dt) {
   CAM.dist = dd < CAM.dist ? dd : lerp(CAM.dist, dd, 1 - Math.exp(-4 * dt));
   camera.position.copy(CAM.tgt).addScaledVector(off, CAM.dist);
   const gy = groundH(camera.position.x, camera.position.z) + .4; if (camera.position.y < gy) camera.position.y = gy;
+  if (!G.cine && Math.abs(camera.position.y - SEA) < .35 && Math.hypot(camera.position.x, camera.position.z) < 900) camera.position.y = P.under ? Math.min(camera.position.y, SEA - .35) : Math.max(camera.position.y, SEA + .35);
   if (CAM.shake > 0) { CAM.shake = Math.max(0, CAM.shake - dt * 1.8); const s = CAM.shake * CAM.shake * .5; camera.position.x += rand(-s, s); camera.position.y += rand(-s, s); }
   camera.lookAt(CAM.tgt);
   const fov = lerp(cfg.fov || 60, 44, CAM.aimK) + (Math.hypot(P.vel.x, P.vel.z) > 8.5 ? 4 : 0);

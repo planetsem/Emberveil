@@ -147,8 +147,8 @@ float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hh(i)
 float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vn(p);p*=2.03;a*=.5;}return s;}`;
 const terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 terrainMat.onBeforeCompile = sh => {
-  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW;varying vec3 vTN;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTW=(modelMatrix*vec4(transformed,1.)).xyz;vTN=normal;');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW;varying vec3 vTN;\n' + GLNOISE)
+  sh.uniforms.uT = waterU.uTime; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTW;varying vec3 vTN;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTW=(modelMatrix*vec4(transformed,1.)).xyz;vTN=normal;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uT;varying vec3 vTW;varying vec3 vTN;\n' + GLNOISE)
     .replace('#include <color_fragment>', `#include <color_fragment>
     float n1=fb(vTW.xz*.09), n2=vn(vTW.xz*.9+n1*3.), n3=vn(vec2(vTW.x*.35,vTW.z*1.6)+n1);
     float slope=1.-vTN.y;
@@ -158,7 +158,12 @@ terrainMat.onBeforeCompile = sh => {
     diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*mix(vec3(.78,.86,.7),vec3(1.12,1.1,.92),n4*.6+n5*.4),gr*.8);
     diffuseColor.rgb+=vec3(.05,.045,.0)*smoothstep(.72,.9,vn(vTW.xz*1.7))*gr;
     diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,1.06,.86),smoothstep(.55,.8,n3)*.5*(1.-slope));
-    diffuseColor.rgb*=1.-smoothstep(.25,.6,slope)*(.12+.18*step(.5,fract(vTW.y*.7+n2*.6)));`);
+    diffuseColor.rgb*=1.-smoothstep(.25,.6,slope)*(.12+.18*step(.5,fract(vTW.y*.7+n2*.6)));
+    float uwd=clamp((-.5-vTW.y)/2.5,0.,1.);
+    if(uwd>0.){vec2 cp=vTW.xz*.42;float c1=vn(cp+vec2(uT*.45,uT*.3)),c2=vn(cp*1.37-vec2(uT*.32,-uT*.27)+c1*.8);
+      float ca=pow(1.-abs(c1-c2),12.)+pow(1.-abs(c1-c2),40.)*.8;
+      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.62,.86,.88),uwd*.55);
+      diffuseColor.rgb+=vec3(.55,.85,.8)*ca*uwd*(1.-smoothstep(3.,28.,-vTW.y)*.65)*.4*(.6+.8*n1);}`);
 };
 const terrain = new THREE.Mesh(terrainGeo, terrainMat); terrain.receiveShadow = true; scene.add(terrain);
 function colorTerrain() {
@@ -171,7 +176,7 @@ function colorTerrain() {
 const waterU = { uTime: { value: 0 } };
 const depthTex = (() => { const N = GN, d = new Uint8Array(N * N * 4); for (let i = 0; i < N * N; i++) { const v = clamp((-HG[i] + 2) / 16, 0, 1) * 255; d[i * 4] = v; d[i * 4 + 3] = 255; } const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true; return t; })();
 const waterMat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, fog: true,
+  transparent: true, depthWrite: false, fog: true, side: THREE.DoubleSide,
   uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, dTex: { value: null }, sunDir: { value: new V3(0, 1, 0) }, sunCol: { value: new THREE.Color(1, 1, 1) }, skyC: { value: new THREE.Color() }, dayK: { value: 1 } }]),
   vertexShader: `varying vec3 vW;
   #include <fog_pars_vertex>
@@ -182,6 +187,15 @@ const waterMat = new THREE.ShaderMaterial({
   #include <fog_pars_fragment>
   ` + GLNOISE + `
   void main(){
+    if(!gl_FrontFacing){ // seen from below: a bright window straight up, total reflection towards the sides
+      vec3 Vb=normalize(cameraPosition-vW);float upk=-Vb.y,rp=fb(vW.xz*.22+vec2(uTime*.06,uTime*.045));
+      float win=smoothstep(.6,.8,upk+rp*.08);
+      vec3 cb=mix(vec3(.04,.22,.28),mix(vec3(.5,.82,.86),skyC,.35)*1.25,win*(.75+.35*rp));
+      cb+=vec3(.95,1.,.92)*smoothstep(.72,.9,vn(vW.xz*.8+rp*4.+uTime*.35))*(.25+.75*win)*.45*dayK;
+      gl_FragColor=vec4(cb*(.25+.75*dayK),.92);
+      #include <fog_fragment>
+      return;
+    }
     vec2 uv=(vW.xz+${HALF.toFixed(1)})/${WS.toFixed(1)};
     float depth=texture2D(dTex,uv).r*16.-2.;
     vec2 q=vW.xz*.12+vec2(uTime*.05,uTime*.03);
@@ -190,7 +204,9 @@ const waterMat = new THREE.ShaderMaterial({
     vec3 V=normalize(cameraPosition-vW);
     float fres=pow(1.-max(dot(V,n),0.),3.);
     vec3 shallow=vec3(.33,.78,.74),deep=vec3(.08,.33,.52);
+    float rf=1.-smoothstep(70.,170.,length(vW.xz-vec2(575.,-60.))); // the clear lagoon water over Coralhollow
     vec3 col=mix(shallow,deep,smoothstep(.3,7.,depth));
+    col=mix(col,vec3(.14,.6,.66),rf*.5);
     col=mix(col,skyC,fres*.55);
     vec3 H=normalize(sunDir+V);float spec=pow(max(dot(n,H),0.),180.)*2.2;
     col+=sunCol*spec*dayK;
@@ -200,7 +216,8 @@ const waterMat = new THREE.ShaderMaterial({
     float band=smoothstep(.55,.95,sin(depth*9.-uTime*1.6+w1*6.)*.5+.5)*smoothstep(1.6,.3,depth);
     float foam=clamp(shore*.85+band*.6,0.,1.)*(.6+.4*w2);
     col=mix(col,vec3(.97,.98,1.),foam*(.55+.45*dayK));
-    float a=mix(.5,.93,smoothstep(0.,2.5,depth));a=max(a,foam*.9);
+    float a=mix(.5,.93,smoothstep(0.,2.5,depth));a=mix(a,min(a,.6),rf);
+    a=max(a,foam*.9);
     gl_FragColor=vec4(col*(.35+.65*dayK+.0),a);
     #include <fog_fragment>
   }`
@@ -230,6 +247,12 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), new THREE.Sha
   void main(){float y=vD.y;vec3 c=mix(hor,top,pow(clamp(y,0.,1.),.55));if(y<0.)c=mix(hor,hor*.7,clamp(-y*4.,0.,1.));
   float s=max(dot(vD,sunDir),0.);c+=sunCol*(pow(s,700.)*3.+pow(s,12.)*.35);
   float m=max(dot(vD,moonDir),0.);c+=vec3(.85,.9,1.)*smoothstep(.9994,.9997,m)*.9+vec3(.3,.4,.6)*pow(m,40.)*.15;
+  float nt=1.-smoothstep(.12,.45,dk);
+  if(y>.04&&nt>0.){vec2 ap=vD.xz/(y+.35);float cu=0.; // the northern lights: slow curtains of green and violet on clear nights
+    for(int i=0;i<3;i++){float fi=float(i);float x=ap.x*.55+fi*1.7+sin(ap.y*.7+uT*.05+fi)*.9;float bd=exp(-pow((ap.y+1.6-fi*.8+sin(x*1.3+uT*.04)*.45)*2.,2.));
+      cu+=bd*(.35+.65*vn(vec2(ap.x*3.2+uT*.1,fi*7.)))*(.6+.4*sin(ap.x*9.+uT*.3+fi));}
+    float hg=smoothstep(.04,.25,y)*(1.-smoothstep(.6,.95,y));
+    c+=mix(vec3(.12,1.,.5),vec3(.6,.28,1.),smoothstep(.15,.6,y))*cu*hg*nt*.32*cA;}
   if(y>.02){vec2 cp=vD.xz/(y+.12)*1.4+vec2(uT*.006,uT*.002);float cl=fb(cp)*.65+fb(cp*3.1)*.35;cl=smoothstep(.52,.78,cl)*smoothstep(.02,.25,y);
     float lit=max(dot(normalize(vec3(sunDir.x,.0,sunDir.z)),normalize(vec3(vD.x,0.,vD.z))),0.);
     vec3 cc=mix(hor*1.05,vec3(1.)*(.35+.65*dk),.6)+sunCol*lit*.25;c=mix(c,cc,cl*.75*cA);}

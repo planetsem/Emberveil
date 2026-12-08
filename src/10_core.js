@@ -45,12 +45,16 @@ let autoScale = 1;
 const baseDPR = () => Math.min(window.devicePixelRatio || 1, 2);
 let composer = null, bloomPass = null, gradePass = null;
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, sat: { value: 1.3 }, con: { value: 1.08 }, vig: { value: .38 }, gt: { value: 0 }, grain: { value: .022 }, warm: { value: 0 }, expo: { value: 1.15 } },
+  uniforms: { tDiffuse: { value: null }, sat: { value: 1.3 }, con: { value: 1.08 }, vig: { value: .38 }, gt: { value: 0 }, grain: { value: .022 }, warm: { value: 0 }, expo: { value: 1.15 }, uw: { value: 0 }, ut: { value: 0 }, ul: { value: 1 } },
   vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform sampler2D tDiffuse;uniform float sat,con,vig,warm,expo,gt,grain;varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse;uniform float sat,con,vig,warm,expo,gt,grain,uw,ut,ul;varying vec2 vUv;
   vec3 aces(vec3 x){x*=expo*.6;return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
-  void main(){vec4 c=texture2D(tDiffuse,vUv);c.rgb=aces(c.rgb);float l=dot(c.rgb,vec3(.299,.587,.114));c.rgb=mix(vec3(l),c.rgb,sat);c.rgb=clamp((c.rgb-.5)*con+.5,0.,1.);float l2=dot(c.rgb,vec3(.299,.587,.114));c.rgb+=vec3(-.012,.004,.022)*(1.-smoothstep(.0,.45,l2))+vec3(.03,.012,-.022)*smoothstep(.55,1.,l2);float gr=fract(sin(dot(vUv*vec2(1733.,971.)+gt,vec2(12.9898,78.233)))*43758.5453);c.rgb+=(gr-.5)*grain*(1.-l2*.6);
-  c.rgb+=vec3(.04,.015,-.02)*warm;vec2 d=vUv-.5;c.rgb*=1.-dot(d,d)*vig*1.6;gl_FragColor=c;}`
+  void main(){vec2 uv=vUv;if(uw>0.)uv+=vec2(sin(vUv.y*21.+ut*1.6),cos(vUv.x*17.+ut*1.25))*.0022*uw;vec4 c=texture2D(tDiffuse,uv);c.rgb=aces(c.rgb);float l=dot(c.rgb,vec3(.299,.587,.114));c.rgb=mix(vec3(l),c.rgb,sat);c.rgb=clamp((c.rgb-.5)*con+.5,0.,1.);float l2=dot(c.rgb,vec3(.299,.587,.114));c.rgb+=vec3(-.012,.004,.022)*(1.-smoothstep(.0,.45,l2))+vec3(.03,.012,-.022)*smoothstep(.55,1.,l2);float gr=fract(sin(dot(vUv*vec2(1733.,971.)+gt,vec2(12.9898,78.233)))*43758.5453);c.rgb+=(gr-.5)*grain*(1.-l2*.6);
+  c.rgb+=vec3(.04,.015,-.02)*warm;vec2 d=vUv-.5;
+  if(uw>0.){float l3=dot(c.rgb,vec3(.3,.59,.11));c.rgb=mix(c.rgb,mix(vec3(.01,.12,.17),vec3(.42,.86,.86),l3)*.85+c.rgb*.3,uw*.5);
+    float sx=vUv.x+(1.-vUv.y)*.3*(vUv.x-.5);float sh=pow(max(0.,sin(sx*24.+ut*.33)*sin(sx*9.3-ut*.21+1.7)),3.)+pow(max(0.,sin(sx*41.-ut*.5)),8.)*.5;
+    c.rgb+=vec3(.5,.86,.9)*sh*smoothstep(.15,1.,vUv.y)*.16*uw*ul;c.rgb*=1.-dot(d,d)*uw*1.1;}
+  c.rgb*=1.-dot(d,d)*vig*1.6;gl_FragColor=c;}`
 };
 let composerKey = '', fxaaPass = null, shaftPass = null;
 const ShaftShader = {
