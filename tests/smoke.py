@@ -65,6 +65,8 @@ async def run(W, H, tag):
             await pg.evaluate("const t=__ev.TOWERS[0]; __ev.teleport(t.x, t.z+3.9)")
             await pg.wait_for_timeout(500); await pg.keyboard.press('KeyE'); await pg.wait_for_function('__ev.P.state!=="ladder"', timeout=90000); await pg.wait_for_timeout(1500)
             await pg.screenshot(path=str(OUT / f'{tag}_7_tower.png'))
+            # the tower plays its cutscene now; skip it like a player would
+            await pg.evaluate("if (CINE.on) CINE.skip = true; 0"); await pg.wait_for_function('!CINE.on', timeout=90000); await pg.wait_for_timeout(800)
             await pg.keyboard.press('KeyM'); await pg.wait_for_timeout(700)
             await pg.screenshot(path=str(OUT / f'{tag}_8_map.png'))
             await pg.click('[data-t=settings]'); await pg.wait_for_timeout(300)

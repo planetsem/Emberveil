@@ -28,10 +28,12 @@ Slash commands in `.claude/commands/`: `/ship` (build, test, patch notes, commit
 | 30_hero.js | player physics, combat (`startAttack`, `softTarget`, combos), bow, shield, climbing, swimming, gliding, `hurtHero` |
 | 35_heromodel.js | hero model + animation state machine (`heroAnimModel`), two-bone arm IK for the glider (`solveArm`, `gliderGrip`) |
 | 40_enemies.js | enemy types, AI, skins (Hollow humans), boss, projectiles (`fireArrow`, `updateProjectiles`, `HITTABLES`), pickups |
+| 41_foes.js | ground warnings (`tele`, `teleLane`), damage numbers (`dmgNum`), elite foes (`makeElite`, `eDmg`) |
 | 45_fx.js | particles, hit sparks, weather, ambience, music player, warp effect |
 | 48_items.js | `ITEMS`, inventory data, durability (`wear`), drops, gathering, cooking logic, buffs, flurry rush, shield surf, gear HUD + Z/X/C quick switch |
 | 49_invui.js | inventory screen + 3D preview, cooking screen |
 | 50_game.js | game state `G`, `PATCH_NOTES`, dialogue (`say`), NPCs, villagers + side activities (`VDEF`, `talk*`, challenges), chests, towers, shrines, quests (`objective`), save/load, HUD, menus, main loop, `boot` |
+| 58_cine.js | cutscene player (`cinePlay`, shots of `{ d, cam, text, start, end, tick }`), every story cutscene, `CINE_LIST` + `cineTest` for the admin menu |
 
 ## Things that bite (learned the hard way)
 - **Hosting**: the live game is a Claude artifact. The host does not serve `.glb`, blocks images from `data:` URLs, and throttles bursts of requests. So models are self-contained glTF saved as `.json`, textures are decoded by hand in `loadAssets`, and models load 3 at a time. The title screen footer reports `N/53 models loaded`; if Sem sends a screenshot with red text there, start from it.

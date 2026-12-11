@@ -46,11 +46,13 @@ function adminPanel(B) {
     <div class="sh">Cheats</div><div class="admg">${tg('god', 'God mode')}${tg('sta', 'Endless stamina')}${tg('onehit', 'One-hit kills')}${tg('fly', 'Fly (hold Space)')}</div>
     <div class="sh">Give</div><div class="admg">${bt('heal', 'Full health')}${bt('gems', '+1000 gems')}${bt('arrows', 'Full arrows')}${bt('potions', '+5 potions')}${bt('repair', 'Repair all gear')}${bt('heart', '+1 heart')}${bt('unlock', 'Unlock everything')}${bt('map', 'Reveal the map')}</div>
     <div class="sh">World</div><div class="admg">${bt('morning', 'Morning')}${bt('noon', 'Noon')}${bt('evening', 'Evening')}${bt('night', 'Night')}${bt('rain', 'Rain')}${bt('clear', 'Clear sky')}${bt('kill', 'Defeat foes nearby')}</div>
+    <div class="sh">Cutscenes</div><div class="admg">${CINE_LIST.map((c, i) => `<button class="mbtn adm" data-c="${i}">${c.n}</button>`).join('')}</div>
     <div class="sh">Teleport</div><div class="admg">${places.map((p, i) => `<button class="mbtn adm" data-p="${i}">${p.n}</button>`).join('')}</div>
     <div style="text-align:center;margin:14px 0"><button class="mbtn" id="admLock">Lock admin</button></div></div>`;
   B.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { const k = b.dataset.t; ADMIN[k] = !ADMIN[k]; SFX.ui(); adminPanel(B); });
   B.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { adminAct(b.dataset.a); SFX.ui(); });
   B.querySelectorAll('[data-p]').forEach(b => b.onclick = () => places[+b.dataset.p].go());
+  B.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { SFX.ui(); cineTest(+b.dataset.c); });
   $('#admLock').onclick = () => { ADMIN.ok = false; Object.assign(ADMIN, { god: false, sta: false, onehit: false, fly: false }); renderMenu(); };
 }
 

@@ -81,7 +81,7 @@ function skinEnemy(e) {
     e.body.children.forEach(c => c.visible = false); m.scale.setScalar(e.type === 'brute' ? 1 : .97); e.body.add(m);
     e.mats = m.userData.mats;
     const hr = handBone(m, 'r'), hl = handBone(m, 'l');
-    const ws = e.type === 'brute' ? .7 : 1; if (wr && hr) hr.add(seatItem(itemModel(wr, ws), e.type === 'archer' ? 'xbow' : 'weapon', m)); if (wl && hl) hl.add(seatItem(itemModel(wl, ws), 'shield', m));
+    e.shieldy = !!wl; const ws = e.type === 'brute' ? .7 : 1; if (wr && hr) hr.add(seatItem(itemModel(wr, ws), e.type === 'archer' ? 'xbow' : 'weapon', m)); if (wl && hl) hl.add(seatItem(itemModel(wl, ws), 'shield', m));
     e.skin = { m, anim: new Animator(m, e.type === 'archer' ? humanLib() : hollowLib()), hitN: 0, atkN: 0, last: '' };
     e.skin.anim.play('Idle', { at: Math.random() * 2 }); return;
   }
@@ -90,7 +90,7 @@ function skinEnemy(e) {
   m.scale.setScalar(.95); e.body.add(m);
   e.mats = toonify(m, { tint: e.type === 'brute' ? 0xb0a8a0 : 0xffffff });
   const hr = findBone(m, 'handslot.r'), hl = findBone(m, 'handslot.l');
-  if (wr && hr) hr.add(itemModel(wr)); if (wl && hl) hl.add(itemModel(wl));
+  if (wr && hr) hr.add(itemModel(wr)); if (wl && hl) hl.add(itemModel(wl)); e.shieldy = !!wl;
   m.traverse(o => { if (o.isMesh && /Eyes/.test(o.name)) o.material = new THREE.MeshBasicMaterial({ color: e.type === 'brute' ? 0xff5030 : 0xffc040, skinning: !!o.isSkinnedMesh, toneMapped: false }); });
   e.skin = { m, anim: new Animator(m, ASSET.clips), hitN: 0, atkN: 0, last: '' };
   e.skin.anim.play('Idle', { at: Math.random() });
@@ -99,6 +99,9 @@ function animSkin(e, dt, st, moving) {
   const S = e.skin, A = S.anim, T = e.T;
   if (st !== S.last) { if (st === 'windup') S.atkN++; if (st === 'stun') S.hitN++; S.last = st; }
   if (st === 'stun') A.play('Hit_A', { once: true, id: S.hitN, ts: 1.5, fade: .05 });
+  else if (st === 'guard') A.play('Block_Hit', { once: true, id: 'g' + e.guardN, ts: 1.4, fade: .05 });
+  else if (st === 'windCharge') A.play('Taunt', { once: true, id: 'c' + S.atkN, ts: 1.5, fade: .1 });
+  else if (st === 'charge') A.play('Running_B', { ts: 1.3, fade: .1 });
   else if (st === 'idle' || st === 'return') A.play(moving ? 'Walking_D_Skeletons' : (S.m.userData.bones && e.camp && e.type === 'grub' && hash2(Math.round(e.home.x * 3), Math.round(e.home.z * 3)) < .5 ? 'Sit' : 'Idle'), { ts: 1 });
   else if (st === 'alert') A.play('Taunt', { once: true, id: S.atkN, ts: 1.6, fade: .1 });
   else if (st === 'chase') A.play(moving ? 'Running_C' : 'Idle_Combat', { ts: moving ? T.speed / 4.6 : 1 });
@@ -131,6 +134,8 @@ function spawnEnemy(type, x, z, o = {}) {
   e.alert = new THREE.Sprite(alertMat); e.alert.scale.set(.9, .9, 1); e.alert.position.y = e.h / (e.g.scale.x) + .7; e.alert.visible = false; e.g.add(e.alert);
   e.hpBg = new THREE.Sprite(hpBgMat); e.hpFg = new THREE.Sprite(hpFgMat); e.hpBg.center.set(0, .5); e.hpFg.center.set(0, .5); e.hpBg.visible = e.hpFg.visible = false; scene.add(e.hpBg, e.hpFg);
   scene.add(e.g); ENEMIES.push(e); e.g.position.set(x, e.y, z);
+  e.bs = type === 'brute' ? 1.6 : 1;
+  if (!o.trial && !o.noElite && (type === 'grub' || type === 'brute' || type === 'archer') && hash2(Math.round(x * 7.3), Math.round(z * 5.1)) < .11) makeElite(e);
   skinEnemy(e);
   if (e.skin && o.trial) { e.spawnT = 1.4; e.skin.anim.play('Spawn_Ground_Skeletons', { once: true, ts: 1.2 }); spawnBurst(x, e.y + .2, z, 0x6a5a4a, 16, 4, .16); }
   return e;
@@ -151,6 +156,17 @@ function moveE(e, dx, dz, sp, dt) {
 function hitEnemy(e, dmg, nx, nz, kind) {
   if (!e.alive) return;
   if (e.boss) return hitBoss(e, dmg, nx, nz, kind);
+  // shield bearers raise their guard against blows from the front (spins, flurries and reflected fire break through)
+  const fromFront = Math.abs(angDiff(e.yaw, Math.atan2(-nx, -nz))) < .9;
+  if (e.shieldy && fromFront && (kind === 'sword' || kind === 'arrow') && !(P.spin > 0) && !(G.flurry > 0) && (e.guardCd || 0) <= 0 && ['chase', 'alert', 'recover', 'guard'].includes(e.state) && Math.random() < (e.type === 'brute' ? .5 : .4) + (e.elite ? .15 : 0)) {
+    e.guardCd = 2.2; e.guardN = (e.guardN || 0) + 1; e.state = 'guard'; e.st = 0; SFX.block(); hitSpark(e.x - nx * e.r * .7, e.y + e.h * .5, e.z - nz * e.r * .7, 0xffe08a, 1.6);
+    spawnBurst(e.x - nx * e.r * .7, e.y + e.h * .5, e.z - nz * e.r * .7, 0xfff0c0, 8, 5, .07); dmgNum(e.x, e.y + e.h + .3, e.z, 0, { txt: 'Blocked', col: '#c8d4e0', small: true });
+    if (kind === 'sword') { P.vel.x += nx * 5; P.vel.z += nz * 5; G.hitstop = Math.max(G.hitstop, .05); } return;
+  }
+  // a blow on an enemy that has not noticed you, or one reeling from a parry, lands twice as hard
+  const sneak = kind !== 'reflect' && e.state === 'idle', reel = e.stun > .6 && kind === 'sword';
+  if (sneak || reel) dmg *= sneak ? 2 : 1.5;
+  dmgNum(e.x, e.y + e.h + .25, e.z, dmg, { crit: sneak || reel }); if (sneak) dmgNum(e.x, e.y + e.h + .9, e.z, 0, { txt: 'Sneak!', col: '#ffd24a', small: true });
   e.hp -= dmg; e.flash = .18; e.vx = nx * (kind === 'arrow' ? 4 : 9) / (e.type === 'brute' ? 3 : 1); e.vz = nz * (kind === 'arrow' ? 4 : 9) / (e.type === 'brute' ? 3 : 1);
   if (e.type !== 'brute' || e.state !== 'attack') { e.stun = e.type === 'brute' ? .2 : .38; if (e.state === 'windup' || e.state === 'attack') e.state = 'recover', e.st = 0; }
   if (e.state === 'idle' || e.state === 'return') { e.state = 'chase'; e.st = 0; }
@@ -169,16 +185,20 @@ function killEnemy(e, silent) {
   while (n > 0) { const v = n >= 20 && Math.random() < .5 ? 20 : n >= 5 && Math.random() < .5 ? 5 : 1; n -= v; dropPickup(e.x, e.y + 1, e.z, 'gem', v); }
   if (P.hp < P.maxHp && Math.random() < .3) dropPickup(e.x, e.y + 1, e.z, 'heart', 4);
   if (e.type === 'archer' || Math.random() < .15) dropPickup(e.x, e.y + 1, e.z, 'arrow', randi(3, 6));
+  if (e.elite) eliteLoot(e);
   e.respawnT = e.trial || e.boss || e.type === 'wisp' ? -1 : 300;
   if (e.camp) checkCamp(e.camp);
   if (typeof onEnemyKilled === 'function') onEnemyKilled(e);
 }
+let ATKN = 0; // how many foes are swinging at the hero right now (the rest wait their turn)
 function updateEnemies(dt) {
+  ATKN = 0; for (const e of ENEMIES) if (e.alive && !e.boss && /windup|attack|Charge|charge/.test(e.state) && Math.hypot(P.pos.x - e.x, P.pos.z - e.z) < 12) ATKN++;
+  updateTele(dt); updateDmgNums(dt);
   for (let i = ENEMIES.length - 1; i >= 0; i--) {
     const e = ENEMIES[i];
     if (e.boss) { updateBoss(e, dt); continue; }
     if (!e.alive) {
-      if (e.dieT > 0) { e.dieT -= dt; const bs = e.type === 'brute' ? 1.6 : 1; if (e.skin) { e.skin.anim.update(dt); if (e.dieT < .35) e.g.scale.setScalar(bs * Math.max(.01, e.dieT / .35)); } else { const k = Math.max(0, e.dieT / .45); e.g.scale.setScalar(bs * (k * .7 + .3)); e.body.rotation.x = (1 - k) * -1.2; } if (e.dieT <= 0) e.g.visible = false; }
+      if (e.dieT > 0) { e.dieT -= dt; const bs = e.bs || 1; if (e.skin) { e.skin.anim.update(dt); if (e.dieT < .35) e.g.scale.setScalar(bs * Math.max(.01, e.dieT / .35)); } else { const k = Math.max(0, e.dieT / .45); e.g.scale.setScalar(bs * (k * .7 + .3)); e.body.rotation.x = (1 - k) * -1.2; } if (e.dieT <= 0) e.g.visible = false; }
       else if (e.respawnT > 0) { e.respawnT -= dt; if (e.respawnT <= 0) { if (Math.hypot(P.pos.x - e.home.x, P.pos.z - e.home.z) > 70) reviveEnemy(e); else e.respawnT = 20; } }
       else if (e.respawnT < 0 && e.dieT <= 0) { scene.remove(e.g, e.hpBg, e.hpFg); ENEMIES.splice(i, 1); }
       continue;
@@ -192,18 +212,20 @@ function updateEnemies(dt) {
     e.pos.set(e.x, e.y + e.h * .5, e.z);
     e.g.position.set(e.x, e.y, e.z); e.g.rotation.y = e.yaw;
     if (e.flash > 0) e.flash -= dt; const fi = e.flash > 0 ? .9 : (e.state === 'windup' ? (Math.sin(G.time0 * 30) > 0 ? .45 : .1) : 0);
-    for (const m of e.mats) { m.emissiveIntensity = fi; m.emissive.setHex(e.state === 'windup' && e.flash <= 0 ? 0xff5a2a : 0xffffff); }
+    const warn = (e.state === 'windup' || e.state === 'windCharge' || e.state === 'windSpit') && e.flash <= 0, fi2 = e.state === 'windCharge' || e.state === 'windSpit' ? (Math.sin(G.time0 * 30) > 0 ? .45 : .1) : fi;
+    for (const m of e.mats) { if (e.elite && fi2 === 0) { m.emissiveIntensity = .07; m.emissive.setHex(0xffa030); continue; } m.emissiveIntensity = fi2; m.emissive.setHex(warn ? 0xff5a2a : 0xffffff); }
+    eliteFx(e, dt);
     if (e.core) e.core.color.setHex(e.flash > 0 ? 0xffffff : e.state === 'windup' ? 0xff8ad8 : 0xd9a8ff);
     const showHp = e.hp < e.maxHp && d < 22;
     e.hpBg.visible = e.hpFg.visible = showHp;
-    if (showHp) { const w = e.type === 'brute' ? 1.8 : 1.1, top = e.y + e.h + .55; e.hpBg.position.set(e.x - w / 2 - .04, top, e.z); e.hpBg.scale.set(w + .08, .17, 1); e.hpFg.position.set(e.x - w / 2, top, e.z); e.hpFg.scale.set(Math.max(.001, w * e.hp / e.maxHp), .1, 1); }
+    if (showHp) { const w = (e.type === 'brute' ? 1.8 : 1.1) * (e.elite ? 1.2 : 1), top = e.y + e.h + .55; e.hpBg.position.set(e.x - w / 2 - .04, top, e.z); e.hpBg.scale.set(w + .08, .17, 1); e.hpFg.position.set(e.x - w / 2, top, e.z); e.hpFg.scale.set(Math.max(.001, w * e.hp / e.maxHp), .1, 1); }
   }
   // separation
   for (let i = 0; i < ENEMIES.length; i++) { const a = ENEMIES[i]; if (!a.alive || !a.g.visible) continue; for (let j = i + 1; j < ENEMIES.length; j++) { const b = ENEMIES[j]; if (!b.alive || !b.g.visible) continue; const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), m = (a.r + b.r) * .8; if (d < m && d > .01) { const k = (m - d) / d * .5; a.x -= dx * k; a.z -= dz * k; b.x += dx * k; b.z += dz * k; } } }
 }
-function reviveEnemy(e) { e.alive = true; e.hp = e.maxHp; e.state = 'idle'; e.x = e.home.x; e.z = e.home.z; e.g.visible = true; e.g.scale.setScalar(e.type === 'brute' ? 1.6 : 1); e.body.rotation.x = 0; if (e.skin) { e.spawnT = 1.4; e.skin.anim.play('Spawn_Ground_Skeletons', { once: true, ts: 1.2, id: Math.random() }); } }
+function reviveEnemy(e) { e.alive = true; e.hp = e.maxHp; e.state = 'idle'; e.x = e.home.x; e.z = e.home.z; e.g.visible = true; e.g.scale.setScalar(e.bs || 1); e.body.rotation.x = 0; if (e.skin) { e.spawnT = 1.4; e.skin.anim.play('Spawn_Ground_Skeletons', { once: true, ts: 1.2, id: Math.random() }); } }
 function updEnemy(e, dt, dx, dz, d) {
-  const T = e.T; e.st += dt; e.phase += dt;
+  const T = e.T; e.st += dt; e.phase += dt; if (e.guardCd > 0) e.guardCd -= dt; if (e.chargeCd > 0) e.chargeCd -= dt; if (e.hopCd > 0) e.hopCd -= dt;
   if (e.spawnT > 0) { e.spawnT -= dt; e.yaw += angDiff(e.yaw, Math.atan2(dx, dz)) * .1; e.skin.anim.update(dt); return; }
   if (e.stun > 0) { e.stun -= dt; moveE(e, e.vx, e.vz, Math.hypot(e.vx, e.vz), dt); e.vx *= .88; e.vz *= .88; animEnemy(e, dt, 'stun'); return; }
   if (Math.abs(e.vx) + Math.abs(e.vz) > .1) { moveE(e, e.vx, e.vz, Math.hypot(e.vx, e.vz), dt); e.vx *= .85; e.vz *= .85; }
@@ -220,26 +242,49 @@ function updEnemy(e, dt, dx, dz, d) {
     case 'alert': face(10); if (e.st > .55) { e.state = 'chase'; e.st = 0; e.alert.visible = false; } break;
     case 'chase': {
       if ((leash > 45 && d > 10 && !e.trial) || P.dead || (!canSee(e, d * .6) && d > T.sight * 1.6)) { e.state = 'return'; e.st = 0; break; }
-      face(8);
+      face(8); e.combo = false;
+      if (!e.circ || (e.ct = (e.ct || 0) + dt) > e.circT) { e.circ = Math.random() < .5 ? -1 : 1; e.circT = rand(1.2, 2.6); e.ct = 0; }
+      const l = d || 1, tx = -dz / l * e.circ, tz = dx / l * e.circ; // sideways around the hero
       if (T.ranged) {
-        if (d < 7) { moveE(e, -dx, -dz, T.speed * .8, dt); moving = .8; }
+        if (d < 4.6 && !(e.hopCd > 0)) { e.hopCd = 3.2; e.vx = -dx / l * 11; e.vz = -dz / l * 11; spawnBurst(e.x, e.y + .2, e.z, 0xc8b490, 8, 3, .14); SFX.swing(); }
+        else if (d < 7) { moveE(e, -dx, -dz, T.speed * .8, dt); moving = .8; }
         else if (d > 20) { moveE(e, dx, dz, T.speed, dt); moving = 1; }
-        if (d < T.atkR && e.st > 1.2) { e.state = 'windup'; e.st = 0; }
+        else { moveE(e, tx, tz, T.speed * .45, dt); moving = .5; } // keep moving while reloading
+        if (d < T.atkR && e.st > (e.elite ? .8 : 1.2)) { e.state = 'windup'; e.st = 0; }
+      } else if (e.type === 'wisp' && d > 6 && d < 14 && e.st > 1.4 && Math.random() < dt * .8) { e.state = 'windSpit'; e.st = 0; }
+      else if (e.type === 'brute' && d > 8 && d < 18 && e.st > .8 && !(e.chargeCd > 0) && Math.random() < dt * 1.2) {
+        e.state = 'windCharge'; e.st = 0; e.cdir = Math.atan2(dx, dz); e.chargeCd = 7; teleLane(e.x, e.z, e.cdir, 17, 2.6, .9); SFX.alert();
+      } else if (ATKN >= 2 && d < 7.5 && !T.fly) { // others are already swinging: circle at a distance and wait for an opening
+        const want = 4.8 + e.r, rk = clamp((d - want) * .9, -1, 1);
+        moveE(e, tx + dx / l * rk, tz + dz / l * rk, T.speed * .55, dt); moving = .55;
       } else {
-        if (d > T.atkR * .85) { moveE(e, dx, dz, T.speed * (T.fly ? 1 : (d > 8 ? 1 : .8)), dt); moving = 1; }
+        if (d > T.atkR * .85) { moveE(e, dx, dz, T.speed * (e.elite ? 1.1 : 1) * (T.fly ? 1 : (d > 8 ? 1 : .8)), dt); moving = 1; }
+        else if (e.st > .1 && e.type !== 'blob') { moveE(e, tx, tz, T.speed * .3, dt); moving = .3; }
         if (d < T.atkR && e.st > .25) { e.state = 'windup'; e.st = 0; }
       }
       break;
     }
-    case 'windup': face(T.ranged ? 10 : 5); if (e.st > T.tw) { e.state = 'attack'; e.st = 0; e.didHit = false; if (T.ranged) { const from = new V3(e.x, e.y + 1.7, e.z); const tgt = new V3(P.pos.x + P.vel.x * .35, P.pos.y + 1.1, P.pos.z + P.vel.z * .35); const v = tgt.sub(from); const dist = v.length(); v.normalize().multiplyScalar(34); v.y += dist * .14; fireArrow(from, v, 'enemy', T.dmg, e); SFX.bow(); } else { const l = d || 1; e.vx = dx / l * (e.type === 'blob' ? 8 : 6); e.vz = dz / l * (e.type === 'blob' ? 8 : 6); if (e.type === 'brute') { e.vx *= .4; e.vz *= .4; } } } break;
+    case 'guard': face(10); if (e.st > .38) { e.state = 'windup'; e.st = T.tw * .4; } break; // shield up, then a quick counter
+    case 'windSpit': face(10); if (e.st > .6) { const from = new V3(e.x, e.y + e.h * .5, e.z), v = new V3(P.pos.x - e.x, P.pos.y + 1 - from.y, P.pos.z - e.z).normalize().multiplyScalar(11); fireBolt(from, v, 2, e); SFX.spin(); e.state = 'recover'; e.st = 0; } break;
+    case 'windCharge': e.yaw += angDiff(e.yaw, e.cdir) * (1 - Math.exp(-10 * dt)); if (Math.random() < .4) spawnBurst(e.x, e.y + .1, e.z, 0xc8b89a, 1, 2, .14); if (e.st > .9) { e.state = 'charge'; e.st = 0; e.didHit = false; SFX.swing(); } break;
+    case 'charge': {
+      const x0 = e.x, z0 = e.z, sp = 13 * (e.elite ? 1.1 : 1); moveE(e, Math.sin(e.cdir), Math.cos(e.cdir), sp, dt); moving = 1;
+      if (Math.random() < .6) spawnBurst(e.x, e.y + .15, e.z, 0xc8b89a, 2, 2.5, .16);
+      if (!e.didHit && d < e.r + 1.3 && Math.abs(P.pos.y - e.y) < 2.5) { e.didHit = true; const r = hurtHero(eDmg(e) + 1, e.x, e.z, { kb: 15 }); if (r === 'parry' || r === 'block') { e.stun = r === 'parry' ? 2.2 : 1; e.state = 'recover'; e.st = 0; e.vx = -Math.sin(e.cdir) * 5; e.vz = -Math.cos(e.cdir) * 5; } }
+      if (e.state === 'charge' && e.st > .1 && Math.hypot(e.x - x0, e.z - z0) < sp * dt * .35) { e.stun = 1.8; e.state = 'recover'; e.st = 0; CAM.shake = Math.max(CAM.shake, .4); SFX.boom(); spawnBurst(e.x + Math.sin(e.cdir) * e.r, e.y + 1, e.z + Math.cos(e.cdir) * e.r, 0xc8b89a, 20, 6, .2); dmgNum(e.x, e.y + e.h + .4, e.z, 0, { txt: 'Dazed', col: '#ffd24a', small: true }); }
+      else if (e.st > 1.15) { e.state = 'recover'; e.st = 0; }
+      break;
+    }
+    case 'windup': face(T.ranged ? 10 : 5); if (e.st > T.tw * (e.elite ? .8 : 1)) { e.state = 'attack'; e.st = 0; e.didHit = false; if (T.ranged) { const from = new V3(e.x, e.y + 1.7, e.z); const tgt = new V3(P.pos.x + P.vel.x * .35, P.pos.y + 1.1, P.pos.z + P.vel.z * .35); const v = tgt.sub(from); const dist = v.length(); v.normalize().multiplyScalar(34); v.y += dist * .14; fireArrow(from, v, 'enemy', eDmg(e), e); SFX.bow(); } else { const l = d || 1; e.vx = dx / l * (e.type === 'blob' ? 8 : 6); e.vz = dz / l * (e.type === 'blob' ? 8 : 6); if (e.type === 'brute') { e.vx *= .4; e.vz *= .4; } } } break;
     case 'attack': {
       if (!T.ranged && !e.didHit && e.st > .05 && e.st < .25) {
         const reach = T.atkR + .5;
         if (P.roll > 0 && G.time0 - (P.rollT0 || 0) < .32 && d < reach + 1.2 && !e.didHit) { e.didHit = true; perfectDodge(e); }
-        else if (d < reach && Math.abs(angDiff(e.yaw, Math.atan2(dx, dz))) < 1.2 && Math.abs(P.pos.y - e.y) < 2.5) { e.didHit = true; const r = hurtHero(T.dmg, e.x, e.z); if (r === 'parry') { e.stun = 1.4; e.state = 'recover'; e.st = 0; e.flash = .2; e.vx = -dx / d * 7; e.vz = -dz / d * 7; } }
+        else if (d < reach && Math.abs(angDiff(e.yaw, Math.atan2(dx, dz))) < 1.2 && Math.abs(P.pos.y - e.y) < 2.5) { e.didHit = true; const r = hurtHero(eDmg(e), e.x, e.z); if (r === 'parry') { e.stun = 1.4; e.state = 'recover'; e.st = 0; e.flash = .2; e.vx = -dx / d * 7; e.vz = -dz / d * 7; } }
         if (e.type === 'brute' && e.st > .12 && !e.slam) { e.slam = true; CAM.shake = Math.max(CAM.shake, .35); SFX.boom(); spawnBurst(e.x + Math.sin(e.yaw) * 2.5, e.y + .2, e.z + Math.cos(e.yaw) * 2.5, 0xc8b89a, 14, 5, .18); }
       }
-      if (e.st > .35) { e.state = 'recover'; e.st = 0; e.slam = false; }
+      if (e.st > .35) { e.slam = false; // sword Hollow sometimes follow up with a second, quicker swing
+        if (e.type === 'grub' && !e.combo && d < T.atkR + .7 && Math.random() < (e.elite ? .6 : .35)) { e.combo = true; e.state = 'windup'; e.st = T.tw * .45; } else { e.state = 'recover'; e.st = 0; } }
       break;
     }
     case 'recover': if (e.st > (T.ranged ? 1.2 : e.type === 'brute' ? 1.1 : .7)) { e.state = 'chase'; e.st = 0; } break;
@@ -261,7 +306,7 @@ function animEnemy(e, dt, st, moving = 0) {
     if (st === 'attack') { e.body.position.y = .5; e.body.scale.set(.9, 1.2, .9); }
     return;
   }
-  if (e.type === 'wisp') { e.body.rotation.z = Math.sin(t * 3) * .2; e.body.scale.setScalar(st === 'windup' ? 1.25 : 1 + Math.sin(t * 6) * .05); if (e.shell) e.shell.opacity = .3 + Math.sin(t * 5) * .08; return; }
+  if (e.type === 'wisp') { e.body.rotation.z = Math.sin(t * 3) * .2; e.body.scale.setScalar(st === 'windup' || st === 'windSpit' ? 1.25 + (st === 'windSpit' ? Math.sin(t * 40) * .08 : 0) : 1 + Math.sin(t * 6) * .05); if (e.shell) e.shell.opacity = .3 + Math.sin(t * 5) * .08; return; }
   const [aR, aL] = e.arms, [lR, lL] = e.legs, s = Math.sin(t * 9 * Math.max(.4, moving));
   lR.rotation.x = s * .7 * moving; lL.rotation.x = -s * .7 * moving; e.body.position.y = Math.abs(s) * .08 * moving;
   aL.rotation.x = -s * .5 * moving; aL.rotation.z = .2;
@@ -397,70 +442,133 @@ function makeWarden() {
 const waveMesh = new THREE.Mesh(new THREE.TorusGeometry(1, .25, 6, 48), new THREE.MeshBasicMaterial({ color: 0xff8a3a, transparent: true, opacity: .9, toneMapped: false })); waveMesh.rotation.x = Math.PI / 2; waveMesh.visible = false; scene.add(waveMesh);
 function spawnBoss() {
   const m = makeWarden();
-  const e = Object.assign({ type: 'warden', boss: true, T: { fly: false }, x: ARENA.x, z: ARENA.z - 14, y: ARENA.y, pos: new V3(), yaw: 0, hp: 60, maxHp: 60, alive: true, state: 'intro', st: 0, phase: 0, poise: 0, stun: 0, flash: 0, vx: 0, vz: 0, wave: null, summoned: false, home: { x: ARENA.x, z: ARENA.z } }, m);
+  const e = Object.assign({ type: 'warden', boss: true, T: { fly: false }, x: ARENA.x, z: ARENA.z - 14, y: ARENA.y, pos: new V3(), yaw: 0, hp: 75, maxHp: 75, alive: true, state: 'intro', st: 0, phase: 0, ph: 1, poise: 0, stun: 0, flash: 0, vx: 0, vz: 0, wave: null, summoned: false, combo: 0, sdir: 1, rainCd: 4, crashes: 0, home: { x: ARENA.x, z: ARENA.z } }, m);
   e.alert = new THREE.Sprite(alertMat); e.alert.visible = false; e.hpBg = e.hpFg = { visible: false };
   if (ASSET.ready) {
     const sm = ASSET.human ? buildHuman(HUMAN.warden) : cloneModel('sk_warrior');
     if (sm && ASSET.human) { e.body.children.forEach(c => c.visible = false); sm.scale.setScalar(2.1); e.body.add(sm); e.mats = sm.userData.mats;
-      const hr = handBone(sm, 'r'); if (hr) hr.add(seatItem(itemModel('w_claymore') || itemModel('s_axe', 1.5), 'weapon', sm));
+      const hr = handBone(sm, 'r'); if (hr) hr.add(seatItem(itemModel('w_claymore') || itemModel('s_axe', 1.5), 'weapon', sm)); e.hand = hr;
       e.skin = { m: sm, anim: new Animator(sm, humanLib()) }; e.skin.anim.play('Skeletons_Awaken_Floor', { once: true, ts: .8 }); }
     else if (sm) { e.body.children.forEach(c => c.visible = false); sm.scale.setScalar(2.05); e.body.add(sm); e.mats = toonify(sm, { tint: 0x8a7a80 });
-      const hr = findBone(sm, 'handslot.r'); if (hr) { const ax = itemModel('s_axe', 1.5); hr.add(ax); }
+      const hr = findBone(sm, 'handslot.r'); if (hr) { const ax = itemModel('s_axe', 1.5); hr.add(ax); } e.hand = hr;
       sm.traverse(o => { if (o.isMesh && /Eyes/.test(o.name)) o.material = new THREE.MeshBasicMaterial({ color: 0xff6020, skinning: !!o.isSkinnedMesh, toneMapped: false }); });
       e.skin = { m: sm, anim: new Animator(sm, ASSET.clips) }; e.skin.anim.play('Skeletons_Awaken_Floor', { once: true, ts: .8 }); }
   }
+  if (!e.hand) e.hand = e.sword;
   scene.add(e.g); ENEMIES.push(e); BOSS = e; e.g.position.set(e.x, e.y, e.z);
   $('#bossbar').classList.remove('hidden'); updateBossBar();
   return e;
 }
-function updateBossBar() { if (BOSS) { const w = (BOSS.hp / BOSS.maxHp * 100) + '%'; $('#bossbar .b i').style.width = w; $('#bossbar .b em').style.width = w; } }
+const BOSS_POISE = [0, 8, 9, 11];
+function updateBossBar() { if (!BOSS) return; const w = (BOSS.hp / BOSS.maxHp * 100) + '%'; $('#bossbar .b i').style.width = w; $('#bossbar .b em').style.width = w;
+  const pz = $('#bossbar .pz i'); if (pz) pz.style.width = (BOSS.state === 'stunned' ? 100 : Math.min(100, BOSS.poise / BOSS_POISE[BOSS.ph] * 100)) + '%'; }
 function hitBoss(e, dmg, nx, nz, kind) {
-  if (e.state === 'intro' || e.state === 'dying') return;
-  const mult = e.state === 'stunned' ? 2 : 1;
-  e.hp -= dmg * mult * (kind === 'reflect' ? 1 : 1); e.flash = .15; e.poise += kind === 'reflect' ? 10 : 1;
-  SFX.hit(); G.hitstop = Math.max(G.hitstop, .06); CAM.shake = Math.max(CAM.shake, .22); hitSpark(e.x - nx * 1.5, e.y + 3.4, e.z - nz * 1.5, 0xffd0a0, 3);
+  if (e.state === 'intro' || e.state === 'dying' || e.state === 'phase' || e.state === 'leap') return;
+  const crit = e.state === 'stunned', d = dmg * (crit ? 2 : 1);
+  e.hp -= d; e.flash = .15; e.poise += kind === 'reflect' ? 10 : kind === 'arrow' ? .5 : 1;
+  dmgNum(e.x - nx * 1.2, e.y + 6.4, e.z - nz * 1.2, d, { crit });
+  SFX.hit(); G.hitstop = Math.max(G.hitstop, .06); CAM.shake = Math.max(CAM.shake, .22); hitSpark(e.x - nx * 1.5, e.y + 3.4, e.z - nz * 1.5, crit ? 0xffe070 : 0xffd0a0, crit ? 4 : 3);
   spawnBurst(e.x, e.y + 3.5, e.z, 0xffc080, 10, 7, .1);
-  if (e.poise >= 8 && e.state !== 'stunned') { e.state = 'stunned'; e.st = 0; e.poise = 0; toast('The Warden staggers!'); }
+  if (e.poise >= BOSS_POISE[e.ph] && e.state !== 'stunned') bossStagger(e, 'The Warden staggers! Strike now!');
+  const ph = e.hp <= e.maxHp / 3 ? 3 : e.hp <= e.maxHp * 2 / 3 ? 2 : 1;
+  if (e.hp <= 0) { e.hp = 0; e.state = 'dying'; e.st = 0; updateBossBar(); if (P.lock === e) setLock(null); SFX.boom(); G.slow = 1.2; clearTele(); e.wave = null; waveMesh.visible = false; G.arenaLock = false; return; }
+  if (ph > e.ph) { e.ph = ph; e.state = 'phase'; e.st = 0; e.poise = 0; clearTele(); e.wave = null; waveMesh.visible = false; }
   updateBossBar();
-  if (e.hp <= 0) { e.hp = 0; e.state = 'dying'; e.st = 0; updateBossBar(); if (P.lock === e) setLock(null); SFX.boom(); G.arenaLock = false; }
 }
+function bossStagger(e, msg) { e.state = 'stunned'; e.st = 0; e.poise = 0; clearTele(); if (msg) toast(msg); SFX.parry(); updateBossBar(); }
+// pick the next move from the distance and the phase
+function bossChoose(e, d) {
+  const r = Math.random(), ph = e.ph;
+  if (ph === 3 && e.rainCd <= 0 && d > 5) return 'windRain';
+  if (d < 6.5) { if (r < .6) { e.combo = ph === 3 ? 2 : ph === 2 && r < .4 ? 1 : 0; return 'windSweep'; } return r < .85 ? 'windSlam' : 'windLeap'; }
+  if (d < 14) { if (r < .3) return 'windSlam'; if (r < .55) return 'windLeap'; if (ph >= 2 && r < .8) return 'windCharge'; return ph >= 2 ? 'windBolt' : 'windLeap'; }
+  if (ph >= 2) return r < .45 ? 'windCharge' : r < .75 ? 'windBolt' : 'windLeap';
+  return 'windLeap';
+}
+function bossRain(e) { // ember rain: glowing circles around the hero, each bursts when it has filled
+  const n = 5 + e.ph;
+  for (let i = 0; i < n; i++) {
+    let x = P.pos.x, z = P.pos.z; if (i) { const a = rand(0, TAU), rr = rand(3, 10); x += Math.cos(a) * rr; z += Math.sin(a) * rr; }
+    const dc = Math.hypot(x - ARENA.x, z - ARENA.z); if (dc > 25) { x = ARENA.x + (x - ARENA.x) / dc * 25; z = ARENA.z + (z - ARENA.z) / dc * 25; }
+    const R = 2.6;
+    setTimeout(() => { if (!BOSS || !BOSS.alive || BOSS.state === 'dying') return;
+      tele(x, z, R, 1.25, { col: 0xff5a1a, done: () => {
+        const y = getFloor(x, z); SFX.boom(); spawnBurst(x, y + .3, z, 0xff8a30, 22, 9, .18); spawnBurst(x, y + .3, z, 0xfff0b0, 10, 6, .1); CAM.shake = Math.max(CAM.shake, .25);
+        if (Math.hypot(P.pos.x - x, P.pos.z - z) < R + .3 && P.pos.y - y < 2.5) hurtHero(4, x, z, { unblockable: true, kb: 7 });
+      } }); }, i * 140);
+  }
+}
+const _bh = new V3();
 function updateBoss(e, dt) {
   if (!e.alive) return;
   const dx = P.pos.x - e.x, dz = P.pos.z - e.z, d = Math.hypot(dx, dz);
-  e.st += dt; e.phase += dt; if (e.flash > 0) e.flash -= dt;
-  for (const m of e.mats) { m.emissiveIntensity = e.flash > 0 ? .8 : e.state.startsWith('wind') ? (Math.sin(G.time0 * 24) > 0 ? .35 : .05) : 0; m.emissive.setHex(e.flash > 0 ? 0xffffff : 0xff5a2a); }
+  e.st += dt; e.phase += dt; if (e.flash > 0) e.flash -= dt; if (e.ph === 3) e.rainCd -= dt;
+  const hot = e.ph === 3 && e.state !== 'dying';
+  for (const m of e.mats) { m.emissiveIntensity = e.flash > 0 ? .8 : e.state.startsWith('wind') ? (Math.sin(G.time0 * 24) > 0 ? .35 : .05) : hot ? .12 + Math.sin(G.time0 * 5) * .05 : 0; m.emissive.setHex(e.flash > 0 ? 0xffffff : 0xff5a2a); }
   e.core.scale.setScalar(e.state === 'stunned' ? 1.8 + Math.sin(G.time0 * 12) * .3 : 1);
+  if (hot && e.hand && Math.random() < dt * 40) { e.hand.getWorldPosition(_bh); PART.spawn({ x: _bh.x + rand(-.6, .6), y: _bh.y + rand(-.3, 1.5), z: _bh.z + rand(-.6, .6), vx: rand(-.4, .4), vy: rand(1.5, 3), vz: rand(-.4, .4), life: rand(.4, .8), size: rand(.12, .22), col: Math.random() < .5 ? 0xff7a20 : 0xffc040, grav: 0 }); }
   const face = (k = 4) => { e.yaw += angDiff(e.yaw, Math.atan2(dx, dz)) * (1 - Math.exp(-k * dt)); };
-  const [aR, aL] = e.arms; const phase2 = e.hp < e.maxHp * .5;
+  const [aR, aL] = e.arms, ph = e.ph, spd = ph === 3 ? 1.25 : ph === 2 ? 1.1 : 1;
   let walk = 0;
   aL.rotation.set(-.2, 0, .3); e.torso.rotation.set(0, 0, 0); e.body.position.y = 0;
   switch (e.state) {
     case 'intro': aR.rotation.set(-.4, 0, -.1); e.head.rotation.x = .4 - Math.min(1, e.st / 2) * .4; if (e.st > 3) { e.state = 'walk'; e.st = 0; } break;
     case 'walk': {
-      face(3); aR.rotation.set(-.5, 0, -.2);
-      if (d > 4.5) { moveE(e, dx, dz, phase2 ? 4.2 : 3.4, dt); walk = 1; }
-      if (phase2 && !e.summoned) { e.summoned = true; e.state = 'roar'; e.st = 0; break; }
-      if (e.st > 1.1) {
-        const r = Math.random();
-        if (d < 6.5) { e.state = r < .6 ? 'windSweep' : 'windSlam'; e.st = 0; }
-        else if (phase2 && r < .45) { e.state = 'windBolt'; e.st = 0; }
-        else if (d < 14 && r < .3) { e.state = 'windSlam'; e.st = 0; }
-      }
+      face(3 * spd); aR.rotation.set(-.5, 0, -.2);
+      if (d > 4.5) { moveE(e, dx, dz, (ph === 3 ? 4.8 : ph === 2 ? 4.2 : 3.4), dt); walk = 1; }
+      if (e.st > (ph === 3 ? .55 : ph === 2 ? .8 : 1.1)) { e.state = bossChoose(e, d); e.st = 0; }
       break;
     }
-    case 'roar': aR.rotation.set(-2.6, 0, -.6); aL.rotation.set(-2.6, 0, .6); e.head.rotation.x = -.4; if (e.st < .1) { SFX.boom(); CAM.shake = .6; } if (e.st > 1.6) { for (let i = 0; i < 3; i++) { const a = i / 3 * TAU; const w = spawnEnemy('wisp', ARENA.x + Math.cos(a) * 15, ARENA.z + Math.sin(a) * 15, { trial: true }); w.state = 'chase'; } e.state = 'walk'; e.st = 0; e.head.rotation.x = 0; } break;
-    case 'windSweep': face(5); aR.rotation.set(-1.4, -1.6, 0); e.torso.rotation.y = -.6; if (e.st > .75) { e.state = 'sweep'; e.st = 0; e.didHit = false; SFX.swing(); } break;
-    case 'sweep': { const k = Math.min(1, e.st / .25); aR.rotation.set(-1.4, lerp(-1.6, 1.6, k), 0); e.torso.rotation.y = lerp(-.6, .7, k);
+    case 'phase': { // phase change: an unstoppable roar that pushes the hero back
+      aR.rotation.set(-2.6, 0, -.6); aL.rotation.set(-2.6, 0, .6); e.head.rotation.x = -.4;
+      if (e.st - dt <= 0) { if (typeof cineWardenPhase === 'function' && !CINE.on) cineWardenPhase(e, ph); SFX.boom(); CAM.shake = .7; banner(ph === 3 ? 'The Warden burns' : 'The Warden rises in fury', ph === 3 ? 'Its blade catches the stolen Ember' : 'Phase two', 2.4); }
+      if (e.st > .5 && !e.pushed) { e.pushed = true; e.wave = { r: 1, x: e.x, z: e.z, hit: false }; spawnBurst(e.x, e.y + 2, e.z, ph === 3 ? 0xff6a1a : 0xffa040, 40, 12, .2);
+        if (d < 9) { P.vel.x += dx / (d || 1) * 18; P.vel.z += dz / (d || 1) * 18; } }
+      if (e.st > 1.8) { e.pushed = false; e.state = 'walk'; e.st = 0; e.head.rotation.x = 0;
+        if (ph === 2 && !e.summoned) { e.summoned = true; for (let i = 0; i < 3; i++) { const a = i / 3 * TAU; const w = spawnEnemy('wisp', ARENA.x + Math.cos(a) * 15, ARENA.z + Math.sin(a) * 15, { trial: true }); w.state = 'chase'; } }
+        if (ph === 3) { e.rainCd = 1.5; for (let i = 0; i < 2; i++) { const a = rand(0, TAU); const w = spawnEnemy('wisp', ARENA.x + Math.cos(a) * 15, ARENA.z + Math.sin(a) * 15, { trial: true }); w.state = 'chase'; } } }
+      break;
+    }
+    case 'windSweep': face(5 * spd); aR.rotation.set(-1.4, -1.6 * e.sdir, 0); e.torso.rotation.y = -.6 * e.sdir; if (e.st > (e.combo2 ? .35 : .75) / spd) { e.state = 'sweep'; e.st = 0; e.didHit = false; SFX.swing(); } break;
+    case 'sweep': { const k = Math.min(1, e.st / .25); aR.rotation.set(-1.4, lerp(-1.6, 1.6, k) * e.sdir, 0); e.torso.rotation.y = lerp(-.6, .7, k) * e.sdir;
       if (!e.didHit && e.st > .06 && e.st < .25 && d < 8.6 && P.roll > 0 && G.time0 - (P.rollT0 || 0) < .32) { e.didHit = true; perfectDodge(e); }
-      if (!e.didHit && e.st > .06 && e.st < .25 && d < 7.6 && Math.abs(angDiff(e.yaw, Math.atan2(dx, dz))) < 1.8 && P.pos.y - e.y < 3) { e.didHit = true; const r = hurtHero(6, e.x, e.z, { kb: 14 }); if (r === 'parry') { e.state = 'stunned'; e.st = 0; } }
-      if (e.st > 1.0) { e.state = 'walk'; e.st = 0; } break; }
-    case 'windSlam': face(3); aR.rotation.set(-3, 0, -.1); e.body.position.y = Math.min(1, e.st) * .4; if (e.st > .9) { e.state = 'slam'; e.st = 0; e.didHit = false; } break;
+      if (!e.didHit && e.st > .06 && e.st < .25 && d < 7.6 && Math.abs(angDiff(e.yaw, Math.atan2(dx, dz))) < 1.8 && P.pos.y - e.y < 3) { e.didHit = true; const r = hurtHero(ph === 3 ? 7 : 6, e.x, e.z, { kb: 14 }); if (r === 'parry') { bossStagger(e, 'Parried! The Warden reels!'); e.combo = 0; e.combo2 = false; break; } }
+      if (e.combo > 0 && e.st > .45) { e.combo--; e.combo2 = true; e.sdir = -e.sdir; e.state = 'windSweep'; e.st = 0; break; }
+      if (e.st > .9) { e.combo2 = false; e.sdir = 1; e.state = 'walk'; e.st = 0; } break; }
+    case 'windSlam': face(3); aR.rotation.set(-3, 0, -.1); e.body.position.y = Math.min(1, e.st) * .4;
+      if (e.st - dt <= 0) { e.slamAt = { x: e.x + Math.sin(e.yaw) * 3, z: e.z + Math.cos(e.yaw) * 3 }; tele(e.slamAt.x, e.slamAt.z, 5, .9 / spd, { col: 0xffa040 }); }
+      if (e.st > .9 / spd) { e.state = 'slam'; e.st = 0; e.didHit = false; } break;
     case 'slam': aR.rotation.set(-.6, 0, 0); e.torso.rotation.x = .35;
-      if (!e.wave && e.st > .05) { e.wave = { r: 1, x: e.x + Math.sin(e.yaw) * 3, z: e.z + Math.cos(e.yaw) * 3, hit: false }; SFX.boom(); CAM.shake = .55; spawnBurst(e.wave.x, e.y + .3, e.wave.z, 0xffa040, 26, 9, .16); if (d < 5) hurtHero(6, e.x, e.z, { kb: 12 }); }
-      if (e.st > 1.0) { e.state = Math.random() < .5 ? 'stunned' : 'walk'; e.st = 0; } break;
-    case 'windBolt': face(6); aL.rotation.set(-1.6, 0, 0); if (e.st > .8) { const from = new V3(e.x + Math.sin(e.yaw) * 2, e.y + 4.5, e.z + Math.cos(e.yaw) * 2); for (let i = -1; i <= 1; i++) { const a = e.yaw + i * .35; fireBolt(from, new V3(Math.sin(a) * 13, -1, Math.cos(a) * 13), 4, e); } SFX.spin(); e.state = 'recover'; e.st = 0; } break;
-    case 'recover': aL.rotation.set(-1, 0, 0); if (e.st > 1.1) { e.state = 'walk'; e.st = 0; } break;
-    case 'stunned': aR.rotation.set(.2, 0, -.4); aL.rotation.set(.2, 0, .4); e.torso.rotation.x = .5; e.body.position.y = -.5; e.head.rotation.x = .5; if (e.st > 2.4) { e.state = 'walk'; e.st = 0; e.head.rotation.x = 0; } break;
+      if (!e.wave && !e.didHit && e.st > .05) { e.didHit = true; const w = e.slamAt || { x: e.x, z: e.z }; e.wave = { r: 1, x: w.x, z: w.z, hit: false }; SFX.boom(); CAM.shake = .55; spawnBurst(w.x, e.y + .3, w.z, 0xffa040, 26, 9, .16); if (Math.hypot(P.pos.x - w.x, P.pos.z - w.z) < 5) hurtHero(6, w.x, w.z, { kb: 12 }); }
+      if (e.st > 1.0) { e.state = ph === 1 && Math.random() < .5 ? 'stunned' : 'walk'; e.st = 0; } break;
+    case 'windLeap': { // crouch, then leap onto where the hero is heading; the landing spot glows
+      face(6); e.body.position.y = -Math.min(1, e.st / .5) * .5; aR.rotation.set(-2.4, 0, -.2);
+      const wt = (ph === 3 ? .5 : .65);
+      if (e.st > wt) { let tx = P.pos.x + P.vel.x * .45, tz = P.pos.z + P.vel.z * .45; const dc = Math.hypot(tx - ARENA.x, tz - ARENA.z); if (dc > 24) { tx = ARENA.x + (tx - ARENA.x) / dc * 24; tz = ARENA.z + (tz - ARENA.z) / dc * 24; }
+        e.leap = { x0: e.x, z0: e.z, x: tx, z: tz, t: .85 }; tele(tx, tz, 4.6, .85, { col: 0xff7a2a }); e.yaw = Math.atan2(tx - e.x, tz - e.z); e.state = 'leap'; e.st = 0; SFX.swing(); spawnBurst(e.x, e.y + .2, e.z, 0xc8b89a, 16, 5, .18); }
+      break; }
+    case 'leap': { const L = e.leap, k = Math.min(1, e.st / L.t); e.x = lerp(L.x0, L.x, k); e.z = lerp(L.z0, L.z, k); e.body.position.y = Math.sin(k * Math.PI) * 7; aR.rotation.set(-3, 0, -.1);
+      if (k >= 1) { e.state = 'land'; e.st = 0; SFX.boom(); CAM.shake = .7; spawnBurst(e.x, e.y + .3, e.z, 0xc8b89a, 30, 10, .22); spawnBurst(e.x, e.y + .3, e.z, 0xffa040, 16, 8, .14);
+        if (ph >= 2) e.wave = { r: 1, x: e.x, z: e.z, hit: false };
+        if (d < 4.9 && P.pos.y - e.y < 3) hurtHero(ph === 3 ? 7 : 6, e.x, e.z, { kb: 15 }); }
+      break; }
+    case 'land': aR.rotation.set(-.6, 0, 0); e.torso.rotation.x = .3; e.body.position.y = -.3; if (e.st > (ph === 3 ? .7 : 1.1)) { e.state = 'walk'; e.st = 0; } break; // open for a moment after landing
+    case 'windCharge': { // lowers its blade, a lane lights up, then it charges; if it misses it slams into the barrier and is dazed
+      if (e.st - dt <= 0) { e.cdir = Math.atan2(dx, dz); teleLane(e.x, e.z, e.cdir, 32, 3.6, (ph === 3 ? .7 : .95), { col: 0xff5a1a }); }
+      e.yaw += angDiff(e.yaw, e.cdir) * (1 - Math.exp(-10 * dt)); aR.rotation.set(-1.2, .6, 0); e.torso.rotation.x = .3; e.body.position.y = -.25;
+      if (e.st > (ph === 3 ? .7 : .95)) { e.state = 'charge'; e.st = 0; e.didHit = false; SFX.swing(); } break; }
+    case 'charge': { aR.rotation.set(-1.2, .6, 0); e.torso.rotation.x = .4; walk = 1;
+      const sp = ph === 3 ? 20 : 17; e.x += Math.sin(e.cdir) * sp * dt; e.z += Math.cos(e.cdir) * sp * dt;
+      if (Math.random() < .8) spawnBurst(e.x, e.y + .2, e.z, hot ? 0xff7a20 : 0xc8b89a, 2, 3, .18);
+      if (!e.didHit && d < 3.2 && P.pos.y - e.y < 3) { e.didHit = true; const r = hurtHero(ph === 3 ? 7 : 6, e.x, e.z, { kb: 18 }); if (r === 'parry') { bossStagger(e, 'Parried! The Warden reels!'); break; } }
+      if (Math.hypot(e.x - ARENA.x, e.z - ARENA.z) > 25.5) { const dc = Math.hypot(e.x - ARENA.x, e.z - ARENA.z); e.x = ARENA.x + (e.x - ARENA.x) / dc * 25.5; e.z = ARENA.z + (e.z - ARENA.z) / dc * 25.5;
+        SFX.boom(); CAM.shake = .8; spawnBurst(e.x, e.y + 3, e.z, 0xffd080, 40, 12, .2); e.crashes++; bossStagger(e, e.crashes === 1 ? 'The Warden crashed into the barrier! Strike now!' : ''); break; }
+      if (e.st > 2) { e.state = 'walk'; e.st = 0; } break; }
+    case 'windBolt': face(6); aL.rotation.set(-1.6, 0, 0); if (e.st > .8 / spd) { const from = new V3(e.x + Math.sin(e.yaw) * 2, e.y + 4.5, e.z + Math.cos(e.yaw) * 2), n = ph === 3 ? 2 : 1; for (let i = -n; i <= n; i++) { const a = e.yaw + i * .3; fireBolt(from, new V3(Math.sin(a) * 13, -1, Math.cos(a) * 13), 4, e); } SFX.spin(); e.state = 'recover'; e.st = 0;
+      if (!G.boltTip) { G.boltTip = true; toast('Block the fire with your shield to send it back'); } } break;
+    case 'windRain': aR.rotation.set(-3, 0, -.4); aL.rotation.set(-3, 0, .4); e.head.rotation.x = -.5; if (e.st > .9) { bossRain(e); e.rainCd = 9; e.state = 'recover'; e.st = 0; e.head.rotation.x = 0; SFX.boom(); spawnBurst(e.x, e.y + 7, e.z, 0xff7a20, 30, 8, .2); } break;
+    case 'recover': aL.rotation.set(-1, 0, 0); if (e.st > (ph === 3 ? .7 : 1.1)) { e.state = 'walk'; e.st = 0; } break;
+    case 'stunned': aR.rotation.set(.2, 0, -.4); aL.rotation.set(.2, 0, .4); e.torso.rotation.x = .5; e.body.position.y = -.5; e.head.rotation.x = .5; if (Math.random() < dt * 8) spawnBurst(e.x, e.y + 6, e.z, 0xfff0a0, 1, 1.5, .12); if (e.st > 2.6) { e.state = 'walk'; e.st = 0; e.head.rotation.x = 0; updateBossBar(); } break;
     case 'dying': e.torso.rotation.x = Math.min(.9, e.st * .4); e.body.position.y = -e.st * .3; if (Math.random() < .5) spawnBurst(e.x + rand(-2, 2), e.y + rand(1, 5), e.z + rand(-2, 2), Math.random() < .5 ? 0xffa040 : 0xfff0c0, 3, 5, .15);
       if (e.st > 3.2) { e.alive = false; e.g.visible = false; spawnBurst(e.x, e.y + 3, e.z, 0xfff0c0, 60, 14, .2); SFX.get(); $('#bossbar').classList.add('hidden'); onBossDefeated(); } break;
   }
@@ -471,18 +579,23 @@ function updateBoss(e, dt) {
     if (w.r > 26) { e.wave = null; waveMesh.visible = false; } }
   if (e.skin) {
     const A = e.skin.anim, st = e.state, d2 = n => A.dur(n);
-    if (st !== e.skin.last) { if (st === 'windSweep' || st === 'windSlam' || st === 'stunned' || st === 'windBolt' || st === 'roar') e.skin.n = (e.skin.n || 0) + 1; e.skin.last = st; }
+    if (st !== e.skin.last) { if (/^wind|stunned|phase|land|leap/.test(st)) e.skin.n = (e.skin.n || 0) + 1; e.skin.last = st; }
     if (st === 'intro') A.play('Skeletons_Awaken_Floor', { once: true, ts: .8 });
-    else if (st === 'walk') A.play(walk ? (phase2 ? 'Running_C' : 'Walking_D_Skeletons') : 'Idle_Combat', { ts: walk ? (phase2 ? .8 : .75) : 1 });
-    else if (st === 'roar') A.play('Taunt', { once: true, ts: 1, id: e.skin.n });
-    else if (st === 'windSweep' || st === 'sweep') A.play('2H_Melee_Attack_Slice', { once: true, id: 'sw' + e.skin.n, ts: d2('2H_Melee_Attack_Slice') * .5 / .82 });
-    else if (st === 'windSlam' || st === 'slam') A.play('1H_Melee_Attack_Jump_Chop', { once: true, id: 'sl' + e.skin.n, ts: d2('1H_Melee_Attack_Jump_Chop') * .55 / .95 });
-    else if (st === 'windBolt') A.play('Spellcast_Shoot', { once: true, ts: 1, id: e.skin.n });
+    else if (st === 'walk') A.play(walk ? (ph >= 2 ? 'Running_C' : 'Walking_D_Skeletons') : 'Idle_Combat', { ts: walk ? (ph >= 2 ? .8 * spd : .75) : 1 });
+    else if (st === 'phase') A.play('Taunt', { once: true, ts: .9, id: e.skin.n });
+    else if (st === 'windSweep' || st === 'sweep') A.play('2H_Melee_Attack_Slice', { once: true, id: 'sw' + e.skin.n, ts: d2('2H_Melee_Attack_Slice') * .5 / ((e.combo2 ? .35 : .75) / spd + .07) });
+    else if (st === 'windSlam' || st === 'slam') A.play('1H_Melee_Attack_Jump_Chop', { once: true, id: 'sl' + e.skin.n, ts: d2('1H_Melee_Attack_Jump_Chop') * .55 / (.9 / spd + .05) });
+    else if (st === 'windLeap') A.play('Jump_Start', { once: true, id: e.skin.n, ts: 1 });
+    else if (st === 'leap') A.play('Jump_Idle', { ts: 1 });
+    else if (st === 'land') A.play('Jump_Land', { once: true, id: e.skin.n, ts: .8 });
+    else if (st === 'windCharge') A.play('Idle_Combat', { ts: 1.6 });
+    else if (st === 'charge') A.play('Running_B', { ts: 1.4 });
+    else if (st === 'windBolt' || st === 'windRain') A.play('Spellcast_Shoot', { once: true, ts: st === 'windRain' ? .7 : 1, id: e.skin.n });
     else if (st === 'recover') A.play('Idle_Combat');
     else if (st === 'stunned') A.play('Hit_B', { once: true, ts: .5, id: e.skin.n });
     else if (st === 'dying') A.play('Death_C_Skeletons', { once: true, ts: .6 });
     A.update(dt);
   }
   e.y = groundH(e.x, e.z); e.pos.set(e.x, e.y + 3, e.z); e.g.position.set(e.x, e.y, e.z); e.g.rotation.y = e.yaw;
-  const pdx = P.pos.x - e.x, pdz = P.pos.z - e.z, pd = Math.hypot(pdx, pdz); if (pd < 2.2 && pd > .01 && e.state !== 'dying') { P.pos.x = e.x + pdx / pd * 2.2; P.pos.z = e.z + pdz / pd * 2.2; }
+  const pdx = P.pos.x - e.x, pdz = P.pos.z - e.z, pd = Math.hypot(pdx, pdz); if (pd < 2.2 && pd > .01 && e.state !== 'dying' && e.state !== 'leap') { P.pos.x = e.x + pdx / pd * 2.2; P.pos.z = e.z + pdz / pd * 2.2; }
 }

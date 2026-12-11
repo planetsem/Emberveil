@@ -202,6 +202,7 @@ function hurtHero(q, sx, sz, opts = {}) {
     return 'block';
   }
   if (G.buff && G.buff.type === 'tough') q = Math.max(1, q - 2);
+  if (typeof dmgNum === 'function') dmgNum(P.pos.x, P.pos.y + 2.1, P.pos.z, q / 4, { hero: true, txt: '-' + (Math.round(q / 4 * 100) / 100) + ' ♥', small: true });
   P.kbHit = !!opts.kb || q >= 6; P.hp = Math.max(0, P.hp - q); P.iframe = .9; P.hurtT = P.kbHit ? .6 : .35; P.atk = 0; P.charge = 0; P.gliding = false;
   P.vel.x = dx / dl * (opts.kb || 9); P.vel.z = dz / dl * (opts.kb || 9); if (P.onGround) P.vel.y = 4;
   CAM.shake = Math.max(CAM.shake, .45); G.hitstop = .07; SFX.hurt(); flashHurt();

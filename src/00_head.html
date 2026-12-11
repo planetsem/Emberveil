@@ -32,6 +32,9 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 #hud{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .8s}
 body.playing #hud{opacity:1}
 body.cine #hud{opacity:0}
+body:before,body:after{content:'';position:fixed;left:0;right:0;height:0;background:#000;z-index:55;pointer-events:none;transition:height .6s ease}
+body:before{top:0}body:after{bottom:0}
+body.cinebar:before,body.cinebar:after{height:9vh}
 #hearts{position:absolute;left:max(20px,env(safe-area-inset-left));top:16px;display:flex;flex-wrap:wrap;width:290px;gap:2px}
 .hrt{width:27px;height:25px;position:relative;filter:drop-shadow(0 2px 0 rgba(0,0,0,.55))}
 .hrt svg{position:absolute;left:0;top:0;width:27px;height:25px}
@@ -232,6 +235,9 @@ body.ff #ffhint{opacity:1;color:#ffd36a}
 #bossbar .b:before{left:-10px}#bossbar .b:after{right:-10px}
 #bossbar .b em{position:absolute;left:0;top:0;height:100%;background:#fff3d6;transition:width .9s .35s ease-in;z-index:0}
 #bossbar .b i{position:relative;z-index:1}
+#bossbar .b u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--paper);z-index:2;box-shadow:0 0 0 1px var(--ink)}
+#bossbar .pz{width:46%;height:5px;margin:7px auto 0;background:rgba(0,0,0,.55);box-shadow:0 0 0 1px var(--ink)}
+#bossbar .pz i{display:block;height:100%;width:0;background:#ffe08a;transition:width .2s}
 /* dialogue */
 #dlg{animation:dlgin .28s cubic-bezier(.2,.8,.2,1);background:linear-gradient(180deg,rgba(28,24,19,.95),rgba(16,14,11,.95));border-color:rgba(233,196,106,.55)}
 @keyframes dlgin{from{opacity:0;transform:translate(-50%,18px)}}
@@ -368,7 +374,7 @@ body.flurry #hurt{opacity:1;box-shadow:inset 0 0 200px rgba(110,190,255,.75);tra
   <div id="prompt" class="txt-o hidden"></div>
   <div id="banner" class="txt-o"><div class="l"></div><div class="s"></div></div>
   <div id="trialbar" class="hidden"></div>
-  <div id="bossbar" class="hidden txt-o"><div class="n">The Hollow Warden</div><div class="b"><em></em><i></i></div></div>
+  <div id="bossbar" class="hidden txt-o"><div class="n">The Hollow Warden</div><div class="b"><em></em><i></i><u style="left:33.3%"></u><u style="left:66.6%"></u></div><div class="pz"><i></i></div></div>
   <div id="lockret" class="hidden"></div>
   <div id="cross" class="hidden"></div>
   <div id="fps" class="hidden"></div>

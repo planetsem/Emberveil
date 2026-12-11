@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '1.10', d: '2026-12-11', n: ['Smarter foes: they take turns, so when two are already swinging the rest circle you and wait for an opening', 'Hollow with shields raise their guard against blows from the front and answer with a quick counter. Hit them from the side, after their swing, or break the guard with a spin attack or a flurry rush', 'Sword Hollow sometimes follow up with a second, faster swing; brutes charge at you from a distance (a lane on the ground warns you) and are dazed if they hit a wall; archers jump back when you get close and keep moving while they reload; wisps spit fire', 'Elite foes: about one in nine camp foes is an elite with a golden glow and a gold health bar. They are tougher, faster and hit harder, but drop 20 gems, arrows and often a weapon', 'Damage numbers above every hit, in red on yourself. Hitting a foe that has not noticed you is a sneak attack for double damage, and a foe reeling from your parry takes 1.5x', 'Glowing warnings on the ground before every heavy attack', 'The Hollow Warden fight is rebuilt in three phases (marked on its health bar) with a stagger meter below the bar. New moves: a leap onto where you are heading, a charge across the arena that makes it crash into the barrier if you dodge it (and leaves it stunned), sweep combos, a wider fire fan and, in the last phase, a rain of embers. Each phase begins with a roar that pushes you back, and in phase three its blade burns', 'More cutscenes: the opening, a tower waking up, each Ember Shard flying to the Spire, the barrier faltering once you hold all four shards, the Warden waking, its phase changes and the Ember burning again after the fight. Press Esc or Enter to skip, hold Space to speed up', 'Admin menu: a new Cutscenes section plays any cutscene again so you can test it, and takes you back to where you stood'] },
   { v: '1.9', d: '2026-12-11', n: ['Smoother: trees now switch between the detailed and the light model one by one by distance instead of per 100 m block, so forests and villages draw up to 70% fewer triangles and about a third fewer draw calls', 'Bare dead trees and distant boulders use their light model sooner; you will not see the difference, your graphics card will', 'Shadows update every other frame on Low, Medium and High (Ultra keeps every frame), and the shadow area now moves in whole texels, so shadow edges no longer crawl while you walk', 'Villagers far away are no longer drawn', 'New atmosphere: the haze glows warm toward the sun, morning mist settles in the low ground and over water, and cloud shadows drift across the land on clear days', 'High and Ultra render in HDR before the colour grade, so bright sunlit surfaces and the sky keep their detail instead of clipping to white', 'Leaves look much better: the cut-out edges are soft with anti-aliasing on, and the leaf textures no longer fade to grey-black at a distance (no more black speckles on the red and autumn trees)'] },
   { v: '1.8', d: '2026-12-08', n: ['You can dive now: while swimming, hold F (or the roll button) to swim down and hold Space (or jump) to swim up. Watch the new breath meter, and surface before it runs out', 'Coralhollow, a coral reef off the east coast: clear lagoon water, swaying kelp forests, schools of fish that scatter when you swim close, and mantas gliding overhead', 'A sunken temple on the edge of the reef\'s drop-off, lit by a glowing orb, with a chest waiting inside', 'Ten giant clams hide pearls around the reef. Each pearl is worth gems, and finding all ten earns the Tidecaller Charm: twice the breath and faster swimming', 'The underwater look: blue-green haze, dancing light on the seabed, light shafts from the surface, drifting motes, rising bubbles and muffled music', 'Around the Orrery: an asteroid belt with glowing crystals, comets with dust and ion tails, and a star whale with her calf, swimming slow circles and singing', 'Northern lights on clear nights over the valley'] },
   { v: '1.7', d: '2026-12-07', n: ['A brand-new soundtrack: nine pieces composed for Emberveil around one shared theme, now played by real recorded orchestra players (strings, horns, trumpet, trombone, tuba, flute, oboe, clarinet, harp, timpani and percussion) instead of synth sounds', 'New music for the title screen and for the Starwell Orrery and the worlds in space', 'Battle and boss music rebuilt with a driving string ostinato, brass and orchestral drums', 'A new night theme on harp and solo violin, and a new, more mysterious shrine theme', 'Music no longer gets an extra layer of echo in game, so it sounds clearer, and the old synth tune no longer plays while a track is still loading', 'Escape now closes the inventory and the cooking screen'] },
@@ -391,7 +392,8 @@ async function activateTower(t) {
   G.towers[t.id] = 1; t.crystal.material.color.setHex(0x6fe8ff); SFX.reveal(); revealFog(t.x, t.z, 330, true);
   SHRINES.forEach(s => { if (Math.hypot(s.x - t.x, s.z - t.z) < 340) G.known[s.id] = true; });
   spawnBurst(t.x, t.top + 2, t.z, 0x9ff0ff, 40, 8, .12, { grav: -2 });
-  banner(t.name, 'Map updated · fast travel unlocked', 3.5); saveGame();
+  saveGame(); await cineTower(t);
+  banner(t.name, 'Map updated · fast travel unlocked', 3.5);
 }
 
 /* ---------- shrines ---------- */
@@ -419,9 +421,10 @@ async function shrineAct(s) {
 function solveShrine(s) { if (s.solved) return; s.solved = true; if (G.trial && G.trial.s === s) endTrial(); s.orb.visible = true; SFX.shrine(); banner('Trial complete', s.name, 3); spawnBurst(s.x, s.y + 2.4, s.z, 0xffc070, 40, 7, .12, { grav: -1 }); }
 async function claimShard(s) {
   s.solved = false; s.orb.visible = false; G.shrines[s.id] = 1; G.shards++; P.maxHp += 4; P.hp = P.maxHp; G.checkpoint = s.id;
-  s.rune.material.color.setHex(0x6fd0ff); s.gem.material.color.setHex(0x6fd0ff);
+  s.rune.material.color.setHex(0x6fd0ff); s.gem.material.color.setHex(0x6fd0ff); saveGame();
+  await cineShard(s);
   await showGet('shard', `Ember Shard ${G.shards}/4`, G.shards < 4 ? 'A piece of the old light. Your heart grows stronger: +1 heart container.' : 'All four shards burn together. The barrier around the Ember Spire is weakening.');
-  if (G.shards >= 4 && G.quest.main < 2) { G.quest.main = 2; banner('The Spire awaits', 'Enter the Ember Spire', 3.5); }
+  if (G.shards >= 4 && G.quest.main < 2) { G.quest.main = 2; await cineBarrier(); banner('The Spire awaits', 'Enter the Ember Spire', 3.5); }
   saveGame();
 }
 
@@ -557,19 +560,14 @@ G.barrier = { down: false, k: 1 };
 async function bossIntro() {
   G.barrier.down = true; G.cine = true; document.body.classList.add('cine'); if (P.lock) setLock(null); if (P.aim) aimEnd(false);
   P.vel.set(0, 0, 0); P.gliding = false;
-  const t0 = G.time0;
-  G.cineCam = dt => { const k = Math.min(1, (G.time0 - t0) / 5); camera.position.set(ARENA.x + Math.sin(k * 1.2) * 30, ARENA.y + 8 + k * 4, ARENA.z + 28 - k * 6); camera.lookAt(ARENA.x, ARENA.y + 5 - k * 1, ARENA.z - 14); };
-  SFX.boom();
-  await wait(1200); spawnBoss(); banner('The Hollow Warden', 'Thief of the Ember', 3.5);
-  await wait(3800);
+  await cineWarden({ hold: true });
   G.cine = false; G.cineCam = null; document.body.classList.remove('cine'); G.arenaLock = true;
   const d = Math.hypot(P.pos.x - ARENA.x, P.pos.z - ARENA.z); if (d > 26) { P.pos.x = ARENA.x + (P.pos.x - ARENA.x) / d * 24; P.pos.z = ARENA.z + (P.pos.z - ARENA.z) / d * 24; P.pos.y = getFloor(P.pos.x, P.pos.z); }
 }
 async function onBossDefeated() {
   G.bossDone = true; G.quest.main = 3; G.arenaLock = false; G.warm = 1; G.checkpoint = 'village';
-  emberFlame.material.color.setHex(0xffa040); spawnBurst(0, emberFlame.position.y, -112, 0xffd080, 80, 18, .25, { grav: -1 });
   ENEMIES.filter(e => e.trial && e.alive).forEach(e => killEnemy(e, true));
-  saveGame(); await wait(2500);
+  saveGame(); await cineVictory(BOSS ? BOSS.x : ARENA.x, BOSS ? BOSS.z : ARENA.z - 14); emberFlame.material.color.setHex(0xffa040); await wait(600);
   const s = G.stats; $('#wstats').innerHTML = `<div><b>${fmtTime(s.play)}</b>played</div><div><b>${s.kills}</b>foes defeated</div><div><b>${s.deaths}</b>falls</div><div><b>${lanternCount()}/15</b>lanterns</div>`;
   $('#win').classList.remove('hidden'); G.paused = true; if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); }
 }
@@ -729,7 +727,7 @@ function showOver() { $('#over').classList.remove('hidden'); if (pointerLocked) 
 $('#revive').onclick = async () => {
   $('#over').classList.add('hidden'); await fade(true);
   if (G.trial) endTrial(true);
-  if (BOSS) { scene.remove(BOSS.g); ENEMIES.splice(ENEMIES.indexOf(BOSS), 1); BOSS = null; $('#bossbar').classList.add('hidden'); G.barrier.down = false; G.arenaLock = false; waveMesh.visible = false; ENEMIES.filter(e => e.trial && e.alive).forEach(e => killEnemy(e, true)); }
+  if (BOSS) { scene.remove(BOSS.g); ENEMIES.splice(ENEMIES.indexOf(BOSS), 1); BOSS = null; $('#bossbar').classList.add('hidden'); G.barrier.down = false; G.arenaLock = false; waveMesh.visible = false; clearTele(); ENEMIES.filter(e => e.trial && e.alive).forEach(e => killEnemy(e, true)); }
   for (const p of PROJ) scene.remove(p.mesh); PROJ.length = 0;
   ENEMIES.forEach(e => { if (e.alive && e.state !== 'idle') { e.state = 'return'; e.st = 0; } });
   P.dead = false; P.hp = P.maxHp; P.sta = P.maxSta; P.exhausted = false; P.iframe = 2; cur.rootX = 0; POSE.rootX = 0;
@@ -1106,13 +1104,8 @@ async function startGame(fresh) {
   audioInit(); SFX.ui();
   $('#title').classList.add('hidden');
   if (fresh) {
-    store.del(SAVE); G.inv = newInventory(); G.clock = 8.5; G.cine = true; document.body.classList.add('cine');
-    const lines = ['For a thousand years, the Ember burned above the wilds.', 'Then something hollow climbed the Spire, and the light began to fade.', 'In the village of Meadowrest, a traveler wakes.'];
-    $('#skip').classList.remove('hidden'); let skip = false; $('#skip').onclick = () => skip = true;
-    const t0 = G.time0; G.cineCam = () => { const k = (G.time0 - t0) / 14; camera.position.set(Math.sin(k * 1.3 + 2) * 160, 75 - k * 30, -80 + Math.cos(k * 1.3 + 2) * 160 + k * 200); camera.lookAt(0, 30 - k * 10, -80 + k * 300); };
-    const p = $('#story p');
-    for (const l of lines) { if (skip) break; p.textContent = l; p.classList.add('on'); for (let i = 0; i < 38 && !skip; i++) await wait(100); p.classList.remove('on'); for (let i = 0; i < 12 && !skip; i++) await wait(100); }
-    $('#skip').classList.add('hidden'); p.classList.remove('on');
+    store.del(SAVE); G.inv = newInventory(); G.clock = 8.5;
+    await cineOpening({ hold: true });
     await fade(true); G.cine = false; G.cineCam = null; document.body.classList.remove('cine');
     teleport(VILLAGE.x + 1, VILLAGE.z + 20); P.yaw = Math.PI; CAM.yaw = 0; CAM.pitch = .3;
     G.started = true; saveGame();
