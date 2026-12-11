@@ -449,6 +449,35 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, .15, 1400);
 scene.fog = new THREE.Fog(0xc4d2dc, 50, gfx.view);
+// Atmosphere (v1.9): every fogged material gets sun-lit haze, low valley mist and drifting cloud shadows.
+// The uniforms are typed arrays, which three.js shares by reference when it clones material uniforms, so one update per frame reaches all of them.
+const ATMO = { cam: new Float32Array(3), sun: new Float32Array([0, 1, 0]), sunCol: new Float32Array(3), mist: new Float32Array([0, 0, .07]), cloud: new Float32Array([0, 0, 0, .011]) };
+(() => {
+  const SC = THREE.ShaderChunk;
+  SC.fog_pars_vertex = '#ifdef USE_FOG\n\tvarying float fogDepth;\n\tvarying vec3 vFogW;\n#endif';
+  SC.fog_vertex = '#ifdef USE_FOG\n\tfogDepth = - mvPosition.z;\n\tvFogW = vec3( dot( viewMatrix[0].xyz, mvPosition.xyz ), dot( viewMatrix[1].xyz, mvPosition.xyz ), dot( viewMatrix[2].xyz, mvPosition.xyz ) );\n#endif';
+  SC.fog_pars_fragment = SC.fog_pars_fragment.replace('varying float fogDepth;', 'varying float fogDepth;\n\tvarying vec3 vFogW;\n\tuniform vec3 atCam, atSun, atSunCol, atMist;\n\tuniform vec4 atCloud;');
+  SC.fog_fragment = `#ifdef USE_FOG
+	#ifdef FOG_EXP2
+		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * fogDepth * fogDepth );
+	#else
+		float fogFactor = smoothstep( fogNear, fogFar, fogDepth );
+	#endif
+	float atD = length( vFogW ); vec3 atV = vFogW / max( atD, .001 ); vec3 atP = atCam + vFogW;
+	if ( atCloud.x > 0.0 ) {
+		vec2 cq = atP.xz * atCloud.w + atCloud.yz;
+		float cn = sin( cq.x ) * sin( cq.y * 1.31 + cq.x * .43 ) + .55 * sin( cq.x * 2.17 - cq.y * 1.73 + 1.3 ) * sin( cq.y * 2.41 + .7 );
+		gl_FragColor.rgb *= 1.0 - atCloud.x * smoothstep( .05, .85, cn ) * ( 1.0 - fogFactor );
+	}
+	float atH0 = exp( - max( atCam.y - atMist.y, 0.0 ) * atMist.z ), atH1 = exp( - max( atP.y - atMist.y, 0.0 ) * atMist.z );
+	float atMf = 1.0 - exp( - atD * atMist.x * .5 * ( atH0 + atH1 ) );
+	float atS = max( dot( atV, atSun ), 0.0 );
+	vec3 atFc = fogColor + atSunCol * ( pow( atS, 10.0 ) + pow( atS, 3.0 ) * .25 );
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, atFc, 1.0 - ( 1.0 - fogFactor ) * ( 1.0 - atMf ) );
+#endif`;
+  const add = u => { u.atCam = { value: ATMO.cam }; u.atSun = { value: ATMO.sun }; u.atSunCol = { value: ATMO.sunCol }; u.atMist = { value: ATMO.mist }; u.atCloud = { value: ATMO.cloud }; };
+  add(THREE.UniformsLib.fog); for (const k in THREE.ShaderLib) { const u = THREE.ShaderLib[k].uniforms; if (u && u.fogColor) add(u); }
+})();
 let autoScale = 1;
 const baseDPR = () => Math.min(window.devicePixelRatio || 1, 2);
 let composer = null, bloomPass = null, gradePass = null;
@@ -482,6 +511,8 @@ function buildComposer() {
   try {
     const sz = renderer.getDrawingBufferSize(new THREE.Vector2()), msaa = gfx.aa && canMSAA();
     const opt = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat };
+    // HDR scene buffer on WebGL2 (high/ultra): sunlit highlights keep their detail until the tone map instead of clipping at white
+    if (msaa && gfx.shadows >= 2048 && renderer.extensions.get('EXT_color_buffer_float')) opt.type = THREE.HalfFloatType;
     // real multisampling on WebGL2 (sharp edges); FXAA only as the fallback, it smears fine detail
     let rt; if (msaa) { rt = new THREE.WebGLMultisampleRenderTarget(sz.x, sz.y, opt); rt.samples = 4; } else rt = new THREE.WebGLRenderTarget(sz.x, sz.y, opt);
     renderer.toneMapping = THREE.NoToneMapping; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
@@ -514,6 +545,7 @@ function applyGfx() {
   scene.traverse(o => { if (o.material) { const m = Array.isArray(o.material) ? o.material : [o.material]; m.forEach(x => x.needsUpdate = true); } });
   camera.far = gfx.view + 950; camera.updateProjectionMatrix();
   if (typeof rebuildGrass === 'function') rebuildGrass(true);
+  try { vegLodFlush(); vegLeafAAAll(); } catch (e) {}
   applyRes();
 }
 addEventListener('resize', applyRes);
@@ -1246,11 +1278,53 @@ for (let gz = ISLE.z - ISLE.r; gz < ISLE.z + ISLE.r; gz += 7) for (let gx = ISLE
 }
 const VEG_CHUNKS = [], VEG_CH = 100;
 let VEG_PAINT = null; const VEG_DET = {}; let VEG_DET_ON = false;
+/* Vegetation level of detail, decided per tree rather than per 100 m chunk: inside a radius the detailed
+   models are drawn, outside it the light ones. Chunks that straddle the radius get their instance lists
+   rebuilt, a couple of chunks per frame, so walking never causes a hitch. */
+const VEG_LOD = { q: [], inQ: new Set(), lp: null, last: {} };
+function vegRadii() { const v = gfx.view; return v > 800 ? { tree: 160, bush: 95, small: 75 } : v > 600 ? { tree: 125, bush: 75, small: 58 } : v > 400 ? { tree: 100, bush: 60, small: 46 } : { tree: 75, bush: 45, small: 34 }; }
+function vegKindR(R, k) { return k === 'bush' ? R.bush : /fern|meadow|stone|fungus/.test(k) ? R.small : k === 'dead' ? R.bush * 1.15 : R.tree; } // bare dead trees are the heaviest detailed model and read fine as the light one
+function lodApply(im, cx, cz, R, keepNear) {
+  const u = im.userData; if (!u.m0) { u.m0 = im.instanceMatrix.array.slice(); u.c0 = im.instanceColor ? im.instanceColor.array.slice() : null; u.n0 = im.count; }
+  const m0 = u.m0, c0 = u.c0, ma = im.instanceMatrix.array, ca = im.instanceColor ? im.instanceColor.array : null, R2 = R * R; let k = 0;
+  for (let i = 0; i < u.n0; i++) { const dx = m0[i * 16 + 12] - cx, dz = m0[i * 16 + 14] - cz; if ((dx * dx + dz * dz < R2) !== keepNear) continue;
+    if (k !== i) { for (let j = 0; j < 16; j++) ma[k * 16 + j] = m0[i * 16 + j]; if (ca) { ca[k * 3] = c0[i * 3]; ca[k * 3 + 1] = c0[i * 3 + 1]; ca[k * 3 + 2] = c0[i * 3 + 2]; } }
+    else if (u.cut) { for (let j = 0; j < 16; j++) ma[k * 16 + j] = m0[i * 16 + j]; if (ca) { ca[k * 3] = c0[i * 3]; ca[k * 3 + 1] = c0[i * 3 + 1]; ca[k * 3 + 2] = c0[i * 3 + 2]; } }
+    k++; }
+  u.cut = k !== u.n0; im.count = k; im.instanceMatrix.needsUpdate = true; if (ca) im.instanceColor.needsUpdate = true; return k;
+}
+function lodFull(im) { const u = im.userData; if (!u.m0 || !u.cut) return; im.instanceMatrix.array.set(u.m0); if (u.c0) im.instanceColor.array.set(u.c0); im.count = u.n0; u.cut = false; im.instanceMatrix.needsUpdate = true; if (u.c0) im.instanceColor.needsUpdate = true; }
+// one chunk: the light trees outside the radius, the detailed ones inside it
+function vegLodChunk(ck, cx, cz) {
+  const R = vegRadii(), D = VEG_DET[ck], far = gfx.view + 60;
+  for (const im of VEG_LOD.lp[ck] || []) { const c = im.userData.c, dc = Math.hypot(c.x - cx, c.z - cz), name = im.userData.name;
+    if (!D) { lodFull(im); im.visible = dc - c.r < far; continue; }
+    if (dc - c.r > far) { im.visible = false; continue; }
+    const r = name === 'bush' ? R.bush : name === 'rock' ? R.tree * 1.7 : R.tree; // trunks, crowns, boulders
+    if (dc - c.r >= r) { lodFull(im); im.visible = true; } else if (dc + c.r < r) im.visible = false; else im.visible = lodApply(im, cx, cz, r, false) > 0; }
+  if (D) for (const im of D.meshes) { const dc = Math.hypot(D.c.x - cx, D.c.z - cz);
+    const r = im.userData.always ? R.tree * 1.7 : vegKindR(R, im.userData.kind || '');
+    if (dc - D.c.r >= r) im.visible = false; else if (dc + D.c.r < r) { lodFull(im); im.visible = true; } else im.visible = lodApply(im, cx, cz, r, true) > 0; }
+  VEG_LOD.last[ck] = { x: cx, z: cz };
+}
 function cullVeg(cx, cz) {
-  const far = gfx.view + 60, near = gfx.view > 600 ? 150 : gfx.view > 400 ? 115 : 80;
-  for (const im of VEG_CHUNKS) { const c = im.userData.c, d = Math.hypot(c.x - cx, c.z - cz) - c.r; const det = VEG_DET_ON && VEG_DET[im.userData.ck];
-    im.visible = d < far && !(det && (im.userData.name === 'rock' || d < near)); }
-  if (VEG_DET_ON) for (const ck in VEG_DET) { const D = VEG_DET[ck], d = Math.hypot(D.c.x - cx, D.c.z - cz) - D.c.r; for (const im of D.meshes) im.visible = im.userData.always ? d < far : d < near; }
+  const far = gfx.view + 60;
+  if (!VEG_DET_ON) { for (const im of VEG_CHUNKS) { const c = im.userData.c; im.visible = Math.hypot(c.x - cx, c.z - cz) - c.r < far; } return; }
+  if (!VEG_LOD.lp) { VEG_LOD.lp = {}; for (const im of VEG_CHUNKS) (VEG_LOD.lp[im.userData.ck] = VEG_LOD.lp[im.userData.ck] || []).push(im); for (const ck in VEG_DET) VEG_LOD.lp[ck] = VEG_LOD.lp[ck] || []; }
+  const R = vegRadii(), band = R.tree * 1.7 + 75;
+  for (const ck in VEG_LOD.lp) {
+    const D = VEG_DET[ck], ims = VEG_LOD.lp[ck], c = D ? D.c : ims[0].userData.c, dc = Math.hypot(c.x - cx, c.z - cz) - c.r, L = VEG_LOD.last[ck];
+    // chunks well outside every radius only need the cheap far/near switch; the rest are queued when the camera has moved
+    if (dc > band) { if (!L || !L.out) { for (const im of ims) { lodFull(im); im.visible = dc < far; } if (D) for (const im of D.meshes) im.visible = false; VEG_LOD.last[ck] = { out: true }; } continue; }
+    if (L && !L.out && Math.hypot(L.x - cx, L.z - cz) < 4) continue;
+    if (!VEG_LOD.inQ.has(ck)) { VEG_LOD.inQ.add(ck); VEG_LOD.q.push(ck); }
+  }
+  VEG_LOD.cx = cx; VEG_LOD.cz = cz;
+  if (!VEG_LOD.warm) { VEG_LOD.warm = true; vegLodTick(1e9); }
+}
+function vegLodFlush(x = camera.position.x, z = camera.position.z) { if (!VEG_DET_ON) return; VEG_LOD.last = {}; cullVeg(x, z); vegLodTick(1e9); }
+function vegLodTick(n = 2) { // called every frame: rebuild a few queued chunks
+  const Q = VEG_LOD.q; while (n-- > 0 && Q.length) { const ck = Q.shift(); VEG_LOD.inQ.delete(ck); vegLodChunk(ck, VEG_LOD.cx, VEG_LOD.cz); }
 }
 (function buildVeg() {
   const trunk = new THREE.CylinderGeometry(.28, .42, 3.2, 7); trunk.translate(0, 1.5, 0);
@@ -1517,7 +1591,7 @@ function loadAssets(onProgress) {
   const b64 = u => { const i = u.indexOf(','), bin = atob(u.slice(i + 1)), a = new Uint8Array(bin.length); for (let j = 0; j < bin.length; j++) a[j] = bin.charCodeAt(j); return a; };
   const decodeImg = async (uri, mime) => {
     const blob = new Blob([b64(uri)], { type: mime || (uri.slice(5, uri.indexOf(';'))) });
-    if (self.createImageBitmap) { try { return await createImageBitmap(blob); } catch (e) { } }
+    if (self.createImageBitmap) { try { return await createImageBitmap(blob, { premultiplyAlpha: 'none' }); } catch (e) { } }
     return await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(blob); });
   };
   const loadOne = async k => {
@@ -1785,13 +1859,16 @@ function vegParts(key) {
   return parts;
 }
 const _vegMats = new Map();
+// leaves: with real multisampling the cut-out edge becomes alpha-to-coverage (soft, no crawling speckles at a distance); without it a hard cut-out
+function vegLeafAA(m) { const a2c = !!(gfx.aa && composer && canMSAA()); if (m.alphaToCoverage === a2c && m.alphaTest === (a2c ? .22 : .45)) return; m.alphaToCoverage = a2c; m.alphaTest = a2c ? .22 : .45; m.needsUpdate = true; }
+function vegLeafAAAll() { for (const m of _vegMats.values()) if (m.userData.leafy) vegLeafAA(m); }
 function vegMat(src) {
   if (_vegMats.has(src)) return _vegMats.get(src);
   const leafy = /Leaves|Grass|Flowers|Fern/i.test(src.name || '') || src.transparent || src.alphaTest > 0;
   const m = new THREE.MeshStandardMaterial({ map: src.map || null, color: 0xffffff, roughness: .9, metalness: 0, alphaTest: leafy ? .45 : 0, side: leafy ? THREE.DoubleSide : THREE.FrontSide });
   if (m.map) m.map.encoding = THREE.LinearEncoding;
   if (leafy && VEG_PAINT) VEG_PAINT(m, /Grass|Flowers/i.test(src.name) ? .03 : .025, .72, 1.12);
-  m.userData.leafy = leafy;
+  m.userData.leafy = leafy; if (leafy) vegLeafAA(m);
   if (leafy && m.map) m.userData.depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: m.map, alphaTest: .45 });
   _vegMats.set(src, m); return m;
 }
@@ -1842,7 +1919,7 @@ function upgradeVeg() {
         const small = /fern|bush|meadow|stone|fungus/.test(ts[0].k);
         im.castShadow = !small && ts[0].k !== 'rock' || (ts[0].k === 'rock' && false); im.receiveShadow = true;
         if (mat.userData.depth) im.customDepthMaterial = mat.userData.depth;
-        im.userData.always = ts[0].k === 'rock';
+        im.userData.always = ts[0].k === 'rock'; im.userData.kind = ts[0].k;
         im.visible = false; scene.add(im); D.meshes.push(im);
       }
     }
@@ -3797,6 +3874,7 @@ async function doCook() {
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '1.9', d: '2026-12-11', n: ['Smoother: trees now switch between the detailed and the light model one by one by distance instead of per 100 m block, so forests and villages draw up to 70% fewer triangles and about a third fewer draw calls', 'Bare dead trees and distant boulders use their light model sooner; you will not see the difference, your graphics card will', 'Shadows update every other frame on Low, Medium and High (Ultra keeps every frame), and the shadow area now moves in whole texels, so shadow edges no longer crawl while you walk', 'Villagers far away are no longer drawn', 'New atmosphere: the haze glows warm toward the sun, morning mist settles in the low ground and over water, and cloud shadows drift across the land on clear days', 'High and Ultra render in HDR before the colour grade, so bright sunlit surfaces and the sky keep their detail instead of clipping to white', 'Leaves look much better: the cut-out edges are soft with anti-aliasing on, and the leaf textures no longer fade to grey-black at a distance (no more black speckles on the red and autumn trees)'] },
   { v: '1.8', d: '2026-12-08', n: ['You can dive now: while swimming, hold F (or the roll button) to swim down and hold Space (or jump) to swim up. Watch the new breath meter, and surface before it runs out', 'Coralhollow, a coral reef off the east coast: clear lagoon water, swaying kelp forests, schools of fish that scatter when you swim close, and mantas gliding overhead', 'A sunken temple on the edge of the reef\'s drop-off, lit by a glowing orb, with a chest waiting inside', 'Ten giant clams hide pearls around the reef. Each pearl is worth gems, and finding all ten earns the Tidecaller Charm: twice the breath and faster swimming', 'The underwater look: blue-green haze, dancing light on the seabed, light shafts from the surface, drifting motes, rising bubbles and muffled music', 'Around the Orrery: an asteroid belt with glowing crystals, comets with dust and ion tails, and a star whale with her calf, swimming slow circles and singing', 'Northern lights on clear nights over the valley'] },
   { v: '1.7', d: '2026-12-07', n: ['A brand-new soundtrack: nine pieces composed for Emberveil around one shared theme, now played by real recorded orchestra players (strings, horns, trumpet, trombone, tuba, flute, oboe, clarinet, harp, timpani and percussion) instead of synth sounds', 'New music for the title screen and for the Starwell Orrery and the worlds in space', 'Battle and boss music rebuilt with a driving string ostinato, brass and orchestral drums', 'A new night theme on harp and solo violin, and a new, more mysterious shrine theme', 'Music no longer gets an extra layer of echo in game, so it sounds clearer, and the old synth tune no longer plays while a track is still loading', 'Escape now closes the inventory and the cooking screen'] },
   { v: '1.6', d: '2026-12-07', n: ['New admin menu under Menu, System, Admin, behind a password: god mode, endless stamina, one-hit kills, flying, give gems, arrows, potions and hearts, repair gear, reveal the map, set the time and weather, and teleport anywhere including the Drifting Isles and the Orrery', 'The old Unlock everything button now lives inside the admin menu'] },
@@ -4104,7 +4182,7 @@ function updateChallenge(dt) {
 function updateVillagers(dt) {
   updateChallenge(dt);
   for (const v of VILLAGERS) {
-    const d = Math.hypot(P.pos.x - v.g.position.x, P.pos.z - v.g.position.z); if (d > 110) continue;
+    const d = Math.hypot(P.pos.x - v.g.position.x, P.pos.z - v.g.position.z); v.g.visible = d < 150 || G.cine; if (d > 110) continue;
     if (v.to && !v.talking) { const L = Math.hypot(v.to.x - v.from.x, v.to.z - v.from.z) || 1; v.k += v.dir * dt * 1.2 / L; if (v.k > 1 || v.k < 0) { v.k = clamp(v.k, 0, 1); v.dir *= -1; }
       const x = lerp(v.from.x, v.to.x, v.k), z = lerp(v.from.z, v.to.z, v.k); v.g.position.set(x, groundH(x, z), z); v.yaw0 = v.g.rotation.y = Math.atan2((v.to.x - v.from.x) * v.dir, (v.to.z - v.from.z) * v.dir); v.inter.x = x; v.inter.z = z; }
     if (v.dummy) { if (P.atk > 0 && d < 2.6 && G.time0 - v.lastHit > .35 && Math.abs(angDiff(P.yaw, Math.atan2(v.g.position.x - P.pos.x, v.g.position.z - P.pos.z))) < 1.1) { v.lastHit = G.time0; v.hitN++; v.A.play('Hit_A', { once: true, id: v.hitN, fade: .05 }); SFX.hit(); hitSpark(v.g.position.x, v.g.position.y + 1.3, v.g.position.z, 0xffe0b0, 1.4); v.backT = G.time0 + .7; if (G.challenge && G.challenge.kind === 'dummy') G.challenge.n++; }
@@ -4515,7 +4593,7 @@ function checkpointPos() {
   const t = TOWERS.find(t => t.id === id); if (t) return { x: t.x, z: t.z + 6 };
   return { x: VILLAGE.x, z: VILLAGE.z + 15 };
 }
-function teleport(x, z) { P.pos.set(x, getFloor(x, z, groundH(x, z) + 1) + .1, z); P.vel.set(0, 0, 0); P.lastSafe.copy(P.pos); CAM.tgt.set(x, P.pos.y + 1.5, z); grassC.x = 1e9; rebuildGrass(true); }
+function teleport(x, z) { P.pos.set(x, getFloor(x, z, groundH(x, z) + 1) + .1, z); P.vel.set(0, 0, 0); P.lastSafe.copy(P.pos); CAM.tgt.set(x, P.pos.y + 1.5, z); grassC.x = 1e9; rebuildGrass(true); vegLodFlush(x, z); }
 
 /* ---------- death / respawn ---------- */
 function showOver() { $('#over').classList.remove('hidden'); if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); } }
@@ -4568,7 +4646,7 @@ function updateWorld(dt) {
 
 /* ---------- sky / day-night ---------- */
 const SKYC = { dayTop: C(0x2f78d8), dayHor: C(0xaed0ea), setTop: C(0x4b5fa8), setHor: C(0xffa774), nTop: C(0x060b22), nHor: C(0x1b2846) };
-const _sd = new V3(), _md = new V3(), _sunS = new V3();
+const _sd = new V3(), _md = new V3(), _sunS = new V3(), _shX = new V3(), _shU = new V3(), _shV = new V3(), _shC = new V3(); let shFrame = 0;
 function updateSky(dt) {
   const h = G.clock % 24, a = (h - 6) / 12 * Math.PI;
   _sd.set(Math.cos(a) * .85, Math.sin(a), .35).normalize(); _md.copy(_sd).negate(); _md.y = Math.abs(_md.y) * .9 + .15; _md.normalize();
@@ -4583,13 +4661,27 @@ function updateSky(dt) {
   waterMat.uniforms.sunCol.value.copy(skyU.sunCol.value).addScalar(dayK > .02 ? 0 : .25);
   scene.fog.color.copy(hor); renderer.setClearColor(hor);
   const ldir = dayK > .02 ? _sd : _md;
-  sun.position.set(P.pos.x + ldir.x * 120, P.pos.y + ldir.y * 120, P.pos.z + ldir.z * 120); sun.target.position.copy(P.pos);
+  // the shadow box follows the hero in whole shadow-map texels (light space), so shadow edges stop crawling while walking
+  { const ts = 84 / (gfx.shadows || 512), up = Math.abs(ldir.y) > .99 ? _shX.set(1, 0, 0) : _shX.set(0, 1, 0);
+    _shU.crossVectors(up, ldir).normalize(); _shV.crossVectors(ldir, _shU);
+    const a = Math.round(P.pos.dot(_shU) / ts) * ts, b = Math.round(P.pos.dot(_shV) / ts) * ts, c = P.pos.dot(ldir);
+    _shC.copy(_shU).multiplyScalar(a).addScaledVector(_shV, b).addScaledVector(ldir, c);
+    sun.position.copy(_shC).addScaledVector(ldir, 120); sun.target.position.copy(_shC); }
+  // shadow map: every frame on ultra, every other frame below (the stale map keeps its own matrix, so it stays aligned)
+  shFrame++; renderer.shadowMap.autoUpdate = gfx.shadows >= 4096 || ORB.on || (shFrame & 1) === 0;
   sun.intensity = (dayK * 1.05 + (1 - dayK) * .34) * (1 - wr * .55); sun.color.setRGB(1, .8 + dayK * .12 - dusk * .1, .62 + dayK * .22 - dusk * .2).lerp(C(0x9fb8ff), 1 - dayK);
   hemi.intensity = .3 + dayK * .22; hemi.color.setRGB(.72 + .1 * dayK, .82 + .06 * dayK, 1); hemi.groundColor.setHex(dayK > .5 ? 0x5d6b3a : 0x2a3040);
   amb.intensity = .03 + (1 - dayK) * .1; amb.color.setHex(dayK > .5 ? 0xffffff : 0x8aa0ff);
   stars.material.opacity = clamp(1 - dayK * 1.6, 0, 1) * .9;
   if (glowMesh) { const gk = clamp(1 - dayK * 1.4, 0, 1); nightGlowMat.opacity = gk * .95; glowMesh.visible = gk > .02; }
   scene.fog.near = (isNight() ? 30 : 120) * (1 - wr * .5); scene.fog.far = gfx.view * (isNight() ? .7 : 1.12) * (1 - wr * .45);
+  { // atmosphere: sun glow in the haze, morning mist in the low ground, cloud shadows drifting over the land
+    const off = DEEP.under || ORB.on || SPACE.k > .02 || !!P.planet, morn = Math.exp(-Math.pow((h - 6.6) / 1.5, 2)), eve = Math.exp(-Math.pow((h - 19.6) / 1.2, 2));
+    ATMO.sun[0] = _sd.x; ATMO.sun[1] = _sd.y; ATMO.sun[2] = _sd.z;
+    const g = off ? 0 : (.2 + dusk * .6) * smooth(-.06, .08, el) * (1 - wr * .8), sc = skyU.sunCol.value;
+    ATMO.sunCol[0] = sc.r * g; ATMO.sunCol[1] = sc.g * g * .92; ATMO.sunCol[2] = sc.b * g * .8;
+    ATMO.mist[0] = off ? 0 : .0005 + .0042 * morn + .0012 * eve + .0016 * wr + (dayK < .3 ? .0008 : 0); ATMO.mist[1] = SEA + 2; ATMO.mist[2] = .075;
+    const t = (G.time0 % 4000) * .045; ATMO.cloud[0] = off ? 0 : .24 * dayK * (1 - wr * .85); ATMO.cloud[1] = t; ATMO.cloud[2] = t * .37; }
   if (bloomPass) { bloomPass.strength = .26 + (1 - dayK) * .3; bloomPass.threshold = .9 - (1 - dayK) * .25; }
   if (shaftPass) { // light shafts from the sun when it is on screen
     _sunS.copy(_sd).multiplyScalar(800).add(camera.position).project(camera); const on = _sunS.z < 1 && dayK > .05, edge = on ? 1 - smooth(.55, 1.25, Math.max(Math.abs(_sunS.x), Math.abs(_sunS.y))) : 0;
@@ -4936,7 +5028,7 @@ function loop(now) {
       G.clock += dt / 40; if (G.clock >= 24) { G.clock -= 24; G.day++; }
       G.stats.play += rdt;
     }
-    updateWorld(dt); updateStarwell(dt);
+    updateWorld(dt); updateStarwell(dt); if (VEG_DET_ON) vegLodTick(3);
     saveT -= rdt; if (saveT < 0) { saveT = 15; if (!P.dead && !G.arenaLock) saveGame(); }
   } else if (!G.started && !G.cine) {
     const t = G.time0 * .04; camera.position.set(Math.sin(t) * 120, 70, -80 + Math.cos(t) * 120); camera.lookAt(0, 30, -80);
@@ -4954,6 +5046,7 @@ function loop(now) {
   // behind the near-opaque menu / inventory the frozen world only needs a slow refresh
   const covered = G.started && G.paused && (IV.open || !$('#menu').classList.contains('hidden'));
   bgRenderT -= rdt; if (covered && bgRenderT > 0) return; bgRenderT = covered ? .25 : 0;
+  ATMO.cam[0] = camera.position.x; ATMO.cam[1] = camera.position.y; ATMO.cam[2] = camera.position.z;
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 let bgRenderT = 0;

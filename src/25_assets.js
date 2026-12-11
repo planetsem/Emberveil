@@ -21,7 +21,7 @@ function loadAssets(onProgress) {
   const b64 = u => { const i = u.indexOf(','), bin = atob(u.slice(i + 1)), a = new Uint8Array(bin.length); for (let j = 0; j < bin.length; j++) a[j] = bin.charCodeAt(j); return a; };
   const decodeImg = async (uri, mime) => {
     const blob = new Blob([b64(uri)], { type: mime || (uri.slice(5, uri.indexOf(';'))) });
-    if (self.createImageBitmap) { try { return await createImageBitmap(blob); } catch (e) { } }
+    if (self.createImageBitmap) { try { return await createImageBitmap(blob, { premultiplyAlpha: 'none' }); } catch (e) { } }
     return await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(blob); });
   };
   const loadOne = async k => {

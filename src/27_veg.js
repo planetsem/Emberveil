@@ -28,13 +28,16 @@ function vegParts(key) {
   return parts;
 }
 const _vegMats = new Map();
+// leaves: with real multisampling the cut-out edge becomes alpha-to-coverage (soft, no crawling speckles at a distance); without it a hard cut-out
+function vegLeafAA(m) { const a2c = !!(gfx.aa && composer && canMSAA()); if (m.alphaToCoverage === a2c && m.alphaTest === (a2c ? .22 : .45)) return; m.alphaToCoverage = a2c; m.alphaTest = a2c ? .22 : .45; m.needsUpdate = true; }
+function vegLeafAAAll() { for (const m of _vegMats.values()) if (m.userData.leafy) vegLeafAA(m); }
 function vegMat(src) {
   if (_vegMats.has(src)) return _vegMats.get(src);
   const leafy = /Leaves|Grass|Flowers|Fern/i.test(src.name || '') || src.transparent || src.alphaTest > 0;
   const m = new THREE.MeshStandardMaterial({ map: src.map || null, color: 0xffffff, roughness: .9, metalness: 0, alphaTest: leafy ? .45 : 0, side: leafy ? THREE.DoubleSide : THREE.FrontSide });
   if (m.map) m.map.encoding = THREE.LinearEncoding;
   if (leafy && VEG_PAINT) VEG_PAINT(m, /Grass|Flowers/i.test(src.name) ? .03 : .025, .72, 1.12);
-  m.userData.leafy = leafy;
+  m.userData.leafy = leafy; if (leafy) vegLeafAA(m);
   if (leafy && m.map) m.userData.depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: m.map, alphaTest: .45 });
   _vegMats.set(src, m); return m;
 }
@@ -85,7 +88,7 @@ function upgradeVeg() {
         const small = /fern|bush|meadow|stone|fungus/.test(ts[0].k);
         im.castShadow = !small && ts[0].k !== 'rock' || (ts[0].k === 'rock' && false); im.receiveShadow = true;
         if (mat.userData.depth) im.customDepthMaterial = mat.userData.depth;
-        im.userData.always = ts[0].k === 'rock';
+        im.userData.always = ts[0].k === 'rock'; im.userData.kind = ts[0].k;
         im.visible = false; scene.add(im); D.meshes.push(im);
       }
     }

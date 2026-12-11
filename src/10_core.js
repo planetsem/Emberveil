@@ -41,6 +41,35 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, .15, 1400);
 scene.fog = new THREE.Fog(0xc4d2dc, 50, gfx.view);
+// Atmosphere (v1.9): every fogged material gets sun-lit haze, low valley mist and drifting cloud shadows.
+// The uniforms are typed arrays, which three.js shares by reference when it clones material uniforms, so one update per frame reaches all of them.
+const ATMO = { cam: new Float32Array(3), sun: new Float32Array([0, 1, 0]), sunCol: new Float32Array(3), mist: new Float32Array([0, 0, .07]), cloud: new Float32Array([0, 0, 0, .011]) };
+(() => {
+  const SC = THREE.ShaderChunk;
+  SC.fog_pars_vertex = '#ifdef USE_FOG\n\tvarying float fogDepth;\n\tvarying vec3 vFogW;\n#endif';
+  SC.fog_vertex = '#ifdef USE_FOG\n\tfogDepth = - mvPosition.z;\n\tvFogW = vec3( dot( viewMatrix[0].xyz, mvPosition.xyz ), dot( viewMatrix[1].xyz, mvPosition.xyz ), dot( viewMatrix[2].xyz, mvPosition.xyz ) );\n#endif';
+  SC.fog_pars_fragment = SC.fog_pars_fragment.replace('varying float fogDepth;', 'varying float fogDepth;\n\tvarying vec3 vFogW;\n\tuniform vec3 atCam, atSun, atSunCol, atMist;\n\tuniform vec4 atCloud;');
+  SC.fog_fragment = `#ifdef USE_FOG
+	#ifdef FOG_EXP2
+		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * fogDepth * fogDepth );
+	#else
+		float fogFactor = smoothstep( fogNear, fogFar, fogDepth );
+	#endif
+	float atD = length( vFogW ); vec3 atV = vFogW / max( atD, .001 ); vec3 atP = atCam + vFogW;
+	if ( atCloud.x > 0.0 ) {
+		vec2 cq = atP.xz * atCloud.w + atCloud.yz;
+		float cn = sin( cq.x ) * sin( cq.y * 1.31 + cq.x * .43 ) + .55 * sin( cq.x * 2.17 - cq.y * 1.73 + 1.3 ) * sin( cq.y * 2.41 + .7 );
+		gl_FragColor.rgb *= 1.0 - atCloud.x * smoothstep( .05, .85, cn ) * ( 1.0 - fogFactor );
+	}
+	float atH0 = exp( - max( atCam.y - atMist.y, 0.0 ) * atMist.z ), atH1 = exp( - max( atP.y - atMist.y, 0.0 ) * atMist.z );
+	float atMf = 1.0 - exp( - atD * atMist.x * .5 * ( atH0 + atH1 ) );
+	float atS = max( dot( atV, atSun ), 0.0 );
+	vec3 atFc = fogColor + atSunCol * ( pow( atS, 10.0 ) + pow( atS, 3.0 ) * .25 );
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, atFc, 1.0 - ( 1.0 - fogFactor ) * ( 1.0 - atMf ) );
+#endif`;
+  const add = u => { u.atCam = { value: ATMO.cam }; u.atSun = { value: ATMO.sun }; u.atSunCol = { value: ATMO.sunCol }; u.atMist = { value: ATMO.mist }; u.atCloud = { value: ATMO.cloud }; };
+  add(THREE.UniformsLib.fog); for (const k in THREE.ShaderLib) { const u = THREE.ShaderLib[k].uniforms; if (u && u.fogColor) add(u); }
+})();
 let autoScale = 1;
 const baseDPR = () => Math.min(window.devicePixelRatio || 1, 2);
 let composer = null, bloomPass = null, gradePass = null;
@@ -74,6 +103,8 @@ function buildComposer() {
   try {
     const sz = renderer.getDrawingBufferSize(new THREE.Vector2()), msaa = gfx.aa && canMSAA();
     const opt = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat };
+    // HDR scene buffer on WebGL2 (high/ultra): sunlit highlights keep their detail until the tone map instead of clipping at white
+    if (msaa && gfx.shadows >= 2048 && renderer.extensions.get('EXT_color_buffer_float')) opt.type = THREE.HalfFloatType;
     // real multisampling on WebGL2 (sharp edges); FXAA only as the fallback, it smears fine detail
     let rt; if (msaa) { rt = new THREE.WebGLMultisampleRenderTarget(sz.x, sz.y, opt); rt.samples = 4; } else rt = new THREE.WebGLRenderTarget(sz.x, sz.y, opt);
     renderer.toneMapping = THREE.NoToneMapping; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
@@ -106,6 +137,7 @@ function applyGfx() {
   scene.traverse(o => { if (o.material) { const m = Array.isArray(o.material) ? o.material : [o.material]; m.forEach(x => x.needsUpdate = true); } });
   camera.far = gfx.view + 950; camera.updateProjectionMatrix();
   if (typeof rebuildGrass === 'function') rebuildGrass(true);
+  try { vegLodFlush(); vegLeafAAAll(); } catch (e) {}
   applyRes();
 }
 addEventListener('resize', applyRes);

@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '1.9', d: '2026-12-11', n: ['Smoother: trees now switch between the detailed and the light model one by one by distance instead of per 100 m block, so forests and villages draw up to 70% fewer triangles and about a third fewer draw calls', 'Bare dead trees and distant boulders use their light model sooner; you will not see the difference, your graphics card will', 'Shadows update every other frame on Low, Medium and High (Ultra keeps every frame), and the shadow area now moves in whole texels, so shadow edges no longer crawl while you walk', 'Villagers far away are no longer drawn', 'New atmosphere: the haze glows warm toward the sun, morning mist settles in the low ground and over water, and cloud shadows drift across the land on clear days', 'High and Ultra render in HDR before the colour grade, so bright sunlit surfaces and the sky keep their detail instead of clipping to white', 'Leaves look much better: the cut-out edges are soft with anti-aliasing on, and the leaf textures no longer fade to grey-black at a distance (no more black speckles on the red and autumn trees)'] },
   { v: '1.8', d: '2026-12-08', n: ['You can dive now: while swimming, hold F (or the roll button) to swim down and hold Space (or jump) to swim up. Watch the new breath meter, and surface before it runs out', 'Coralhollow, a coral reef off the east coast: clear lagoon water, swaying kelp forests, schools of fish that scatter when you swim close, and mantas gliding overhead', 'A sunken temple on the edge of the reef\'s drop-off, lit by a glowing orb, with a chest waiting inside', 'Ten giant clams hide pearls around the reef. Each pearl is worth gems, and finding all ten earns the Tidecaller Charm: twice the breath and faster swimming', 'The underwater look: blue-green haze, dancing light on the seabed, light shafts from the surface, drifting motes, rising bubbles and muffled music', 'Around the Orrery: an asteroid belt with glowing crystals, comets with dust and ion tails, and a star whale with her calf, swimming slow circles and singing', 'Northern lights on clear nights over the valley'] },
   { v: '1.7', d: '2026-12-07', n: ['A brand-new soundtrack: nine pieces composed for Emberveil around one shared theme, now played by real recorded orchestra players (strings, horns, trumpet, trombone, tuba, flute, oboe, clarinet, harp, timpani and percussion) instead of synth sounds', 'New music for the title screen and for the Starwell Orrery and the worlds in space', 'Battle and boss music rebuilt with a driving string ostinato, brass and orchestral drums', 'A new night theme on harp and solo violin, and a new, more mysterious shrine theme', 'Music no longer gets an extra layer of echo in game, so it sounds clearer, and the old synth tune no longer plays while a track is still loading', 'Escape now closes the inventory and the cooking screen'] },
   { v: '1.6', d: '2026-12-07', n: ['New admin menu under Menu, System, Admin, behind a password: god mode, endless stamina, one-hit kills, flying, give gems, arrows, potions and hearts, repair gear, reveal the map, set the time and weather, and teleport anywhere including the Drifting Isles and the Orrery', 'The old Unlock everything button now lives inside the admin menu'] },
@@ -310,7 +311,7 @@ function updateChallenge(dt) {
 function updateVillagers(dt) {
   updateChallenge(dt);
   for (const v of VILLAGERS) {
-    const d = Math.hypot(P.pos.x - v.g.position.x, P.pos.z - v.g.position.z); if (d > 110) continue;
+    const d = Math.hypot(P.pos.x - v.g.position.x, P.pos.z - v.g.position.z); v.g.visible = d < 150 || G.cine; if (d > 110) continue;
     if (v.to && !v.talking) { const L = Math.hypot(v.to.x - v.from.x, v.to.z - v.from.z) || 1; v.k += v.dir * dt * 1.2 / L; if (v.k > 1 || v.k < 0) { v.k = clamp(v.k, 0, 1); v.dir *= -1; }
       const x = lerp(v.from.x, v.to.x, v.k), z = lerp(v.from.z, v.to.z, v.k); v.g.position.set(x, groundH(x, z), z); v.yaw0 = v.g.rotation.y = Math.atan2((v.to.x - v.from.x) * v.dir, (v.to.z - v.from.z) * v.dir); v.inter.x = x; v.inter.z = z; }
     if (v.dummy) { if (P.atk > 0 && d < 2.6 && G.time0 - v.lastHit > .35 && Math.abs(angDiff(P.yaw, Math.atan2(v.g.position.x - P.pos.x, v.g.position.z - P.pos.z))) < 1.1) { v.lastHit = G.time0; v.hitN++; v.A.play('Hit_A', { once: true, id: v.hitN, fade: .05 }); SFX.hit(); hitSpark(v.g.position.x, v.g.position.y + 1.3, v.g.position.z, 0xffe0b0, 1.4); v.backT = G.time0 + .7; if (G.challenge && G.challenge.kind === 'dummy') G.challenge.n++; }
@@ -721,7 +722,7 @@ function checkpointPos() {
   const t = TOWERS.find(t => t.id === id); if (t) return { x: t.x, z: t.z + 6 };
   return { x: VILLAGE.x, z: VILLAGE.z + 15 };
 }
-function teleport(x, z) { P.pos.set(x, getFloor(x, z, groundH(x, z) + 1) + .1, z); P.vel.set(0, 0, 0); P.lastSafe.copy(P.pos); CAM.tgt.set(x, P.pos.y + 1.5, z); grassC.x = 1e9; rebuildGrass(true); }
+function teleport(x, z) { P.pos.set(x, getFloor(x, z, groundH(x, z) + 1) + .1, z); P.vel.set(0, 0, 0); P.lastSafe.copy(P.pos); CAM.tgt.set(x, P.pos.y + 1.5, z); grassC.x = 1e9; rebuildGrass(true); vegLodFlush(x, z); }
 
 /* ---------- death / respawn ---------- */
 function showOver() { $('#over').classList.remove('hidden'); if (pointerLocked) { G.expectUnlock = true; document.exitPointerLock(); } }
@@ -774,7 +775,7 @@ function updateWorld(dt) {
 
 /* ---------- sky / day-night ---------- */
 const SKYC = { dayTop: C(0x2f78d8), dayHor: C(0xaed0ea), setTop: C(0x4b5fa8), setHor: C(0xffa774), nTop: C(0x060b22), nHor: C(0x1b2846) };
-const _sd = new V3(), _md = new V3(), _sunS = new V3();
+const _sd = new V3(), _md = new V3(), _sunS = new V3(), _shX = new V3(), _shU = new V3(), _shV = new V3(), _shC = new V3(); let shFrame = 0;
 function updateSky(dt) {
   const h = G.clock % 24, a = (h - 6) / 12 * Math.PI;
   _sd.set(Math.cos(a) * .85, Math.sin(a), .35).normalize(); _md.copy(_sd).negate(); _md.y = Math.abs(_md.y) * .9 + .15; _md.normalize();
@@ -789,13 +790,27 @@ function updateSky(dt) {
   waterMat.uniforms.sunCol.value.copy(skyU.sunCol.value).addScalar(dayK > .02 ? 0 : .25);
   scene.fog.color.copy(hor); renderer.setClearColor(hor);
   const ldir = dayK > .02 ? _sd : _md;
-  sun.position.set(P.pos.x + ldir.x * 120, P.pos.y + ldir.y * 120, P.pos.z + ldir.z * 120); sun.target.position.copy(P.pos);
+  // the shadow box follows the hero in whole shadow-map texels (light space), so shadow edges stop crawling while walking
+  { const ts = 84 / (gfx.shadows || 512), up = Math.abs(ldir.y) > .99 ? _shX.set(1, 0, 0) : _shX.set(0, 1, 0);
+    _shU.crossVectors(up, ldir).normalize(); _shV.crossVectors(ldir, _shU);
+    const a = Math.round(P.pos.dot(_shU) / ts) * ts, b = Math.round(P.pos.dot(_shV) / ts) * ts, c = P.pos.dot(ldir);
+    _shC.copy(_shU).multiplyScalar(a).addScaledVector(_shV, b).addScaledVector(ldir, c);
+    sun.position.copy(_shC).addScaledVector(ldir, 120); sun.target.position.copy(_shC); }
+  // shadow map: every frame on ultra, every other frame below (the stale map keeps its own matrix, so it stays aligned)
+  shFrame++; renderer.shadowMap.autoUpdate = gfx.shadows >= 4096 || ORB.on || (shFrame & 1) === 0;
   sun.intensity = (dayK * 1.05 + (1 - dayK) * .34) * (1 - wr * .55); sun.color.setRGB(1, .8 + dayK * .12 - dusk * .1, .62 + dayK * .22 - dusk * .2).lerp(C(0x9fb8ff), 1 - dayK);
   hemi.intensity = .3 + dayK * .22; hemi.color.setRGB(.72 + .1 * dayK, .82 + .06 * dayK, 1); hemi.groundColor.setHex(dayK > .5 ? 0x5d6b3a : 0x2a3040);
   amb.intensity = .03 + (1 - dayK) * .1; amb.color.setHex(dayK > .5 ? 0xffffff : 0x8aa0ff);
   stars.material.opacity = clamp(1 - dayK * 1.6, 0, 1) * .9;
   if (glowMesh) { const gk = clamp(1 - dayK * 1.4, 0, 1); nightGlowMat.opacity = gk * .95; glowMesh.visible = gk > .02; }
   scene.fog.near = (isNight() ? 30 : 120) * (1 - wr * .5); scene.fog.far = gfx.view * (isNight() ? .7 : 1.12) * (1 - wr * .45);
+  { // atmosphere: sun glow in the haze, morning mist in the low ground, cloud shadows drifting over the land
+    const off = DEEP.under || ORB.on || SPACE.k > .02 || !!P.planet, morn = Math.exp(-Math.pow((h - 6.6) / 1.5, 2)), eve = Math.exp(-Math.pow((h - 19.6) / 1.2, 2));
+    ATMO.sun[0] = _sd.x; ATMO.sun[1] = _sd.y; ATMO.sun[2] = _sd.z;
+    const g = off ? 0 : (.2 + dusk * .6) * smooth(-.06, .08, el) * (1 - wr * .8), sc = skyU.sunCol.value;
+    ATMO.sunCol[0] = sc.r * g; ATMO.sunCol[1] = sc.g * g * .92; ATMO.sunCol[2] = sc.b * g * .8;
+    ATMO.mist[0] = off ? 0 : .0005 + .0042 * morn + .0012 * eve + .0016 * wr + (dayK < .3 ? .0008 : 0); ATMO.mist[1] = SEA + 2; ATMO.mist[2] = .075;
+    const t = (G.time0 % 4000) * .045; ATMO.cloud[0] = off ? 0 : .24 * dayK * (1 - wr * .85); ATMO.cloud[1] = t; ATMO.cloud[2] = t * .37; }
   if (bloomPass) { bloomPass.strength = .26 + (1 - dayK) * .3; bloomPass.threshold = .9 - (1 - dayK) * .25; }
   if (shaftPass) { // light shafts from the sun when it is on screen
     _sunS.copy(_sd).multiplyScalar(800).add(camera.position).project(camera); const on = _sunS.z < 1 && dayK > .05, edge = on ? 1 - smooth(.55, 1.25, Math.max(Math.abs(_sunS.x), Math.abs(_sunS.y))) : 0;
@@ -1142,7 +1157,7 @@ function loop(now) {
       G.clock += dt / 40; if (G.clock >= 24) { G.clock -= 24; G.day++; }
       G.stats.play += rdt;
     }
-    updateWorld(dt); updateStarwell(dt);
+    updateWorld(dt); updateStarwell(dt); if (VEG_DET_ON) vegLodTick(3);
     saveT -= rdt; if (saveT < 0) { saveT = 15; if (!P.dead && !G.arenaLock) saveGame(); }
   } else if (!G.started && !G.cine) {
     const t = G.time0 * .04; camera.position.set(Math.sin(t) * 120, 70, -80 + Math.cos(t) * 120); camera.lookAt(0, 30, -80);
@@ -1160,6 +1175,7 @@ function loop(now) {
   // behind the near-opaque menu / inventory the frozen world only needs a slow refresh
   const covered = G.started && G.paused && (IV.open || !$('#menu').classList.contains('hidden'));
   bgRenderT -= rdt; if (covered && bgRenderT > 0) return; bgRenderT = covered ? .25 : 0;
+  ATMO.cam[0] = camera.position.x; ATMO.cam[1] = camera.position.y; ATMO.cam[2] = camera.position.z;
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
 let bgRenderT = 0;

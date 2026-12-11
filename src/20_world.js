@@ -576,11 +576,53 @@ for (let gz = ISLE.z - ISLE.r; gz < ISLE.z + ISLE.r; gz += 7) for (let gx = ISLE
 }
 const VEG_CHUNKS = [], VEG_CH = 100;
 let VEG_PAINT = null; const VEG_DET = {}; let VEG_DET_ON = false;
+/* Vegetation level of detail, decided per tree rather than per 100 m chunk: inside a radius the detailed
+   models are drawn, outside it the light ones. Chunks that straddle the radius get their instance lists
+   rebuilt, a couple of chunks per frame, so walking never causes a hitch. */
+const VEG_LOD = { q: [], inQ: new Set(), lp: null, last: {} };
+function vegRadii() { const v = gfx.view; return v > 800 ? { tree: 160, bush: 95, small: 75 } : v > 600 ? { tree: 125, bush: 75, small: 58 } : v > 400 ? { tree: 100, bush: 60, small: 46 } : { tree: 75, bush: 45, small: 34 }; }
+function vegKindR(R, k) { return k === 'bush' ? R.bush : /fern|meadow|stone|fungus/.test(k) ? R.small : k === 'dead' ? R.bush * 1.15 : R.tree; } // bare dead trees are the heaviest detailed model and read fine as the light one
+function lodApply(im, cx, cz, R, keepNear) {
+  const u = im.userData; if (!u.m0) { u.m0 = im.instanceMatrix.array.slice(); u.c0 = im.instanceColor ? im.instanceColor.array.slice() : null; u.n0 = im.count; }
+  const m0 = u.m0, c0 = u.c0, ma = im.instanceMatrix.array, ca = im.instanceColor ? im.instanceColor.array : null, R2 = R * R; let k = 0;
+  for (let i = 0; i < u.n0; i++) { const dx = m0[i * 16 + 12] - cx, dz = m0[i * 16 + 14] - cz; if ((dx * dx + dz * dz < R2) !== keepNear) continue;
+    if (k !== i) { for (let j = 0; j < 16; j++) ma[k * 16 + j] = m0[i * 16 + j]; if (ca) { ca[k * 3] = c0[i * 3]; ca[k * 3 + 1] = c0[i * 3 + 1]; ca[k * 3 + 2] = c0[i * 3 + 2]; } }
+    else if (u.cut) { for (let j = 0; j < 16; j++) ma[k * 16 + j] = m0[i * 16 + j]; if (ca) { ca[k * 3] = c0[i * 3]; ca[k * 3 + 1] = c0[i * 3 + 1]; ca[k * 3 + 2] = c0[i * 3 + 2]; } }
+    k++; }
+  u.cut = k !== u.n0; im.count = k; im.instanceMatrix.needsUpdate = true; if (ca) im.instanceColor.needsUpdate = true; return k;
+}
+function lodFull(im) { const u = im.userData; if (!u.m0 || !u.cut) return; im.instanceMatrix.array.set(u.m0); if (u.c0) im.instanceColor.array.set(u.c0); im.count = u.n0; u.cut = false; im.instanceMatrix.needsUpdate = true; if (u.c0) im.instanceColor.needsUpdate = true; }
+// one chunk: the light trees outside the radius, the detailed ones inside it
+function vegLodChunk(ck, cx, cz) {
+  const R = vegRadii(), D = VEG_DET[ck], far = gfx.view + 60;
+  for (const im of VEG_LOD.lp[ck] || []) { const c = im.userData.c, dc = Math.hypot(c.x - cx, c.z - cz), name = im.userData.name;
+    if (!D) { lodFull(im); im.visible = dc - c.r < far; continue; }
+    if (dc - c.r > far) { im.visible = false; continue; }
+    const r = name === 'bush' ? R.bush : name === 'rock' ? R.tree * 1.7 : R.tree; // trunks, crowns, boulders
+    if (dc - c.r >= r) { lodFull(im); im.visible = true; } else if (dc + c.r < r) im.visible = false; else im.visible = lodApply(im, cx, cz, r, false) > 0; }
+  if (D) for (const im of D.meshes) { const dc = Math.hypot(D.c.x - cx, D.c.z - cz);
+    const r = im.userData.always ? R.tree * 1.7 : vegKindR(R, im.userData.kind || '');
+    if (dc - D.c.r >= r) im.visible = false; else if (dc + D.c.r < r) { lodFull(im); im.visible = true; } else im.visible = lodApply(im, cx, cz, r, true) > 0; }
+  VEG_LOD.last[ck] = { x: cx, z: cz };
+}
 function cullVeg(cx, cz) {
-  const far = gfx.view + 60, near = gfx.view > 600 ? 150 : gfx.view > 400 ? 115 : 80;
-  for (const im of VEG_CHUNKS) { const c = im.userData.c, d = Math.hypot(c.x - cx, c.z - cz) - c.r; const det = VEG_DET_ON && VEG_DET[im.userData.ck];
-    im.visible = d < far && !(det && (im.userData.name === 'rock' || d < near)); }
-  if (VEG_DET_ON) for (const ck in VEG_DET) { const D = VEG_DET[ck], d = Math.hypot(D.c.x - cx, D.c.z - cz) - D.c.r; for (const im of D.meshes) im.visible = im.userData.always ? d < far : d < near; }
+  const far = gfx.view + 60;
+  if (!VEG_DET_ON) { for (const im of VEG_CHUNKS) { const c = im.userData.c; im.visible = Math.hypot(c.x - cx, c.z - cz) - c.r < far; } return; }
+  if (!VEG_LOD.lp) { VEG_LOD.lp = {}; for (const im of VEG_CHUNKS) (VEG_LOD.lp[im.userData.ck] = VEG_LOD.lp[im.userData.ck] || []).push(im); for (const ck in VEG_DET) VEG_LOD.lp[ck] = VEG_LOD.lp[ck] || []; }
+  const R = vegRadii(), band = R.tree * 1.7 + 75;
+  for (const ck in VEG_LOD.lp) {
+    const D = VEG_DET[ck], ims = VEG_LOD.lp[ck], c = D ? D.c : ims[0].userData.c, dc = Math.hypot(c.x - cx, c.z - cz) - c.r, L = VEG_LOD.last[ck];
+    // chunks well outside every radius only need the cheap far/near switch; the rest are queued when the camera has moved
+    if (dc > band) { if (!L || !L.out) { for (const im of ims) { lodFull(im); im.visible = dc < far; } if (D) for (const im of D.meshes) im.visible = false; VEG_LOD.last[ck] = { out: true }; } continue; }
+    if (L && !L.out && Math.hypot(L.x - cx, L.z - cz) < 4) continue;
+    if (!VEG_LOD.inQ.has(ck)) { VEG_LOD.inQ.add(ck); VEG_LOD.q.push(ck); }
+  }
+  VEG_LOD.cx = cx; VEG_LOD.cz = cz;
+  if (!VEG_LOD.warm) { VEG_LOD.warm = true; vegLodTick(1e9); }
+}
+function vegLodFlush(x = camera.position.x, z = camera.position.z) { if (!VEG_DET_ON) return; VEG_LOD.last = {}; cullVeg(x, z); vegLodTick(1e9); }
+function vegLodTick(n = 2) { // called every frame: rebuild a few queued chunks
+  const Q = VEG_LOD.q; while (n-- > 0 && Q.length) { const ck = Q.shift(); VEG_LOD.inQ.delete(ck); vegLodChunk(ck, VEG_LOD.cx, VEG_LOD.cz); }
 }
 (function buildVeg() {
   const trunk = new THREE.CylinderGeometry(.28, .42, 3.2, 7); trunk.translate(0, 1.5, 0);
