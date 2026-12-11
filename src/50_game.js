@@ -3,6 +3,7 @@
    ========================================================= */
 const SAVE = 'emberveil_save_v1';
 const PATCH_NOTES = [
+  { v: '1.11', d: '2026-12-11', n: ['Feats: 25 achievements to earn, from your first sneak attack to beating the Warden without being hit or on Hard. A banner pops up when you earn one, and a new Feats tab in the menu shows them all. Feats you already earned in an older save are filled in quietly', 'Three Hollow captains now roam the wilds: Morrow the Gravecleaver in Thornwood, Sable the Hollow Eye in the Windward Hills (who fires three bolts at once) and Brannoc of the Iron Oath in the Sunken Ruins. Each is a huge elite with its own health bar, drops 60 gems and a prize weapon or shield, and stays defeated. Track them in the Quests tab', 'Difficulty setting under Settings, Gameplay: Story (half damage, weaker foes), Normal or Hard (more damage, tougher foes and Warden)', 'Damage numbers can be switched off under Settings, Gameplay', 'Photo mode: press F2 or use Menu, System. Fly the camera freely, change the field of view and the time of day, pick a filter (warm, cold, vivid, noir, dream), hide the hero, and save a picture with Enter'] },
   { v: '1.10', d: '2026-12-11', n: ['Smarter foes: they take turns, so when two are already swinging the rest circle you and wait for an opening', 'Hollow with shields raise their guard against blows from the front and answer with a quick counter. Hit them from the side, after their swing, or break the guard with a spin attack or a flurry rush', 'Sword Hollow sometimes follow up with a second, faster swing; brutes charge at you from a distance (a lane on the ground warns you) and are dazed if they hit a wall; archers jump back when you get close and keep moving while they reload; wisps spit fire', 'Elite foes: about one in nine camp foes is an elite with a golden glow and a gold health bar. They are tougher, faster and hit harder, but drop 20 gems, arrows and often a weapon', 'Damage numbers above every hit, in red on yourself. Hitting a foe that has not noticed you is a sneak attack for double damage, and a foe reeling from your parry takes 1.5x', 'Glowing warnings on the ground before every heavy attack', 'The Hollow Warden fight is rebuilt in three phases (marked on its health bar) with a stagger meter below the bar. New moves: a leap onto where you are heading, a charge across the arena that makes it crash into the barrier if you dodge it (and leaves it stunned), sweep combos, a wider fire fan and, in the last phase, a rain of embers. Each phase begins with a roar that pushes you back, and in phase three its blade burns', 'More cutscenes: the opening, a tower waking up, each Ember Shard flying to the Spire, the barrier faltering once you hold all four shards, the Warden waking, its phase changes and the Ember burning again after the fight. Press Esc or Enter to skip, hold Space to speed up', 'Admin menu: a new Cutscenes section plays any cutscene again so you can test it, and takes you back to where you stood'] },
   { v: '1.9', d: '2026-12-11', n: ['Smoother: trees now switch between the detailed and the light model one by one by distance instead of per 100 m block, so forests and villages draw up to 70% fewer triangles and about a third fewer draw calls', 'Bare dead trees and distant boulders use their light model sooner; you will not see the difference, your graphics card will', 'Shadows update every other frame on Low, Medium and High (Ultra keeps every frame), and the shadow area now moves in whole texels, so shadow edges no longer crawl while you walk', 'Villagers far away are no longer drawn', 'New atmosphere: the haze glows warm toward the sun, morning mist settles in the low ground and over water, and cloud shadows drift across the land on clear days', 'High and Ultra render in HDR before the colour grade, so bright sunlit surfaces and the sky keep their detail instead of clipping to white', 'Leaves look much better: the cut-out edges are soft with anti-aliasing on, and the leaf textures no longer fade to grey-black at a distance (no more black speckles on the red and autumn trees)'] },
   { v: '1.8', d: '2026-12-08', n: ['You can dive now: while swimming, hold F (or the roll button) to swim down and hold Space (or jump) to swim up. Watch the new breath meter, and surface before it runs out', 'Coralhollow, a coral reef off the east coast: clear lagoon water, swaying kelp forests, schools of fish that scatter when you swim close, and mantas gliding overhead', 'A sunken temple on the edge of the reef\'s drop-off, lit by a glowing orb, with a chest waiting inside', 'Ten giant clams hide pearls around the reef. Each pearl is worth gems, and finding all ten earns the Tidecaller Charm: twice the breath and faster swimming', 'The underwater look: blue-green haze, dancing light on the seabed, light shafts from the surface, drifting motes, rising bubbles and muffled music', 'Around the Orrery: an asteroid belt with glowing crystals, comets with dust and ion tails, and a star whale with her calf, swimming slow circles and singing', 'Northern lights on clear nights over the valley'] },
@@ -697,11 +698,11 @@ function unlockAll() {
 function saveGame() {
   if (!G.started) return;
   store.set(SAVE, { v: 1, inv: G.inv, pos: [P.pos.x, P.pos.y, P.pos.z], yaw: P.yaw, hp: P.hp, maxHp: P.maxHp, maxSta: P.maxSta, gems: G.gems, arrows: G.arrows, maxArrows: G.maxArrows, potions: G.potions, shards: G.shards, glider: HAS.glider, satchel: G.satchel,
-    quest: G.quest, shrines: G.shrines, towers: G.towers, chests: G.chests, lanterns: G.lanterns, rewards: G.rewards, known: G.known, checkpoint: G.checkpoint, clock: G.clock, day: G.day, stats: G.stats, fog: fogToStr(), bossDone: G.bossDone, warm: G.warm, cuts: null, stars: G.stars, orrery: G.orrery || 0, pin: G.pin || null, pearls: G.pearls || {} });
+    quest: G.quest, shrines: G.shrines, towers: G.towers, chests: G.chests, lanterns: G.lanterns, rewards: G.rewards, known: G.known, checkpoint: G.checkpoint, clock: G.clock, day: G.day, stats: G.stats, fog: fogToStr(), bossDone: G.bossDone, warm: G.warm, cuts: null, stars: G.stars, orrery: G.orrery || 0, pin: G.pin || null, pearls: G.pearls || {}, ach: G.ach || {}, captains: G.captains || {} });
 }
 function loadGame(d) {
   P.pos.set(...d.pos); P.yaw = d.yaw; P.maxHp = d.maxHp; P.hp = Math.max(4, d.hp); P.maxSta = d.maxSta; P.sta = P.maxSta;
-  Object.assign(G, { gems: d.gems, arrows: d.arrows, maxArrows: d.maxArrows, potions: d.potions, shards: d.shards, satchel: d.satchel, quest: d.quest, shrines: d.shrines, towers: d.towers, chests: d.chests, lanterns: d.lanterns, rewards: d.rewards || {}, known: d.known || {}, checkpoint: d.checkpoint, clock: d.clock, day: d.day, stats: d.stats, bossDone: d.bossDone, warm: d.warm || 0, stars: d.stars || {}, orrery: d.orrery || 0, pin: d.pin || null, pearls: d.pearls || {} });
+  Object.assign(G, { gems: d.gems, arrows: d.arrows, maxArrows: d.maxArrows, potions: d.potions, shards: d.shards, satchel: d.satchel, quest: d.quest, shrines: d.shrines, towers: d.towers, chests: d.chests, lanterns: d.lanterns, rewards: d.rewards || {}, known: d.known || {}, checkpoint: d.checkpoint, clock: d.clock, day: d.day, stats: d.stats, bossDone: d.bossDone, warm: d.warm || 0, stars: d.stars || {}, orrery: d.orrery || 0, pin: d.pin || null, pearls: d.pearls || {}, ach: d.ach || {}, captains: d.captains || {} });
   HAS.glider = !!d.glider; fogFromStr(d.fog); G.inv = d.inv || newInventory();
   applyWorldState();
 }
@@ -911,7 +912,7 @@ function drawMini(o) {
 }
 
 /* ---------- pause menu ---------- */
-const TABS = [['map', 'Map'], ['quests', 'Quests'], ['inv', 'Inventory'], ['settings', 'Settings'], ['controls', 'Controls'], ['system', 'System']];
+const TABS = [['map', 'Map'], ['quests', 'Quests'], ['inv', 'Inventory'], ['feats', 'Feats'], ['settings', 'Settings'], ['controls', 'Controls'], ['system', 'System']];
 let menuTab = 'map';
 function openMenu(tab) {
   if (!G.started || G.dialog || G.cine || P.dead) return;
@@ -945,6 +946,7 @@ function renderMenu() {
     if (q.pip) cards.push(`<div class="qcard ${q.pip >= 3 ? 'done' : ''}"><h3>Pip's Satchel</h3><p>Skeletons stole Pip's satchel and took it to their camp in Thornwood.</p><ul><li class="${q.pip >= 2 ? 'ok' : ''}">Find the satchel</li><li class="${q.pip >= 3 ? 'ok' : ''}">Return it to Pip</li></ul></div>`);
     if (q.lant) cards.push(`<div class="qcard ${lanternCount() >= 15 && G.rewards.l15 ? 'done' : ''}"><h3>Festival Lanterns</h3><p>Old festival lanterns are scattered across the wilds, often on high ground. Maren rewards you at 5, 10 and 15.</p><ul><li class="${lanternCount() >= 15 ? 'ok' : ''}">Lanterns found: ${lanternCount()}/15</li></ul></div>`);
     cards.push(`<div class="qcard"><h3>Shrines</h3><ul>${SHRINES.map(s => `<li class="${G.shrines[s.id] ? 'ok' : ''}">${G.known[s.id] ? s.name + ' · ' + regionAt(s.x, s.z).name : 'Undiscovered shrine'}</li>`).join('')}</ul></div>`);
+    if (typeof CAPTAINS !== 'undefined') cards.push(`<div class="qcard ${CAPTAINS.every(c => G.captains[c.id]) ? 'done' : ''}"><h3>Hollow Captains</h3><p>Travelers speak of three Hollow captains, tougher than any camp guard, each with a prize worth taking.</p><ul>${CAPTAINS.map(c => `<li class="${G.captains[c.id] ? 'ok' : ''}">${c.seen || G.captains[c.id] ? c.n : 'A captain'} · ${regionAt(c.x, c.z).name}</li>`).join('')}</ul></div>`);
     B.innerHTML = cards.join('');
   } else if (menuTab === 'inv' && G.inv) { setTimeout(() => { $('#menu').classList.add('hidden'); G.paused = false; openInventory(); }, 0); return;
   } else if (menuTab === 'inv') {
@@ -961,16 +963,17 @@ function renderMenu() {
       it('gem', `${G.gems} gems`, 'Spend them at Pip\'s stall in Meadowrest.'),
       it('satchel', 'Pip\'s Satchel', 'Return it to Pip.', G.satchel),
     ].join('')}</div><p style="margin-top:16px;opacity:.7">Played ${fmtTime(G.stats.play)} · ${G.stats.kills} foes defeated · ${Object.keys(G.chests).length}/${CHESTS.length} chests</p>`;
-  } else if (menuTab === 'settings') renderSettings(B);
+  } else if (menuTab === 'feats') renderFeats(B);
+  else if (menuTab === 'settings') renderSettings(B);
   else if (menuTab === 'controls') {
     const rows = isTouch ? [['Move', 'Left stick'], ['Camera', 'Drag the right side'], ['Attack', 'Sword button (hold to charge)'], ['Jump / glide', 'Jump, again in mid-air'], ['Roll', 'Roll'], ['Shield', 'Hold shield'], ['Bow', 'Bow to aim, tap again to fire'], ['Lock on', 'Lock'], ['Interact', 'Use button']] :
       [['Move', 'W A S D'], ['Camera', 'Mouse (click the game first)'], ['Sprint', 'Shift'], ['Jump / glide', 'Space, again in mid-air'], ['Attack', 'Left click or J'], ['Switch weapon / shield / bow', 'Z / X / C'], ['Inventory', 'Tab or I'], ['Spin attack', 'Hold attack, release'], ['Shield / parry', 'Right click or K'], ['Roll', 'F or L'], ['Dive / swim up', 'Hold F or L / hold Space while swimming'], ['Aim bow', 'Hold R; release or left click to fire'], ['Lock on', 'Q'], ['Inventory', 'Tab or I'], ['Perfect dodge', 'Roll just before a hit, then attack'], ['Shield surf', 'Hold shield + jump while running'], ['Cook', 'E at a campfire or the hearthstone'], ['Interact / talk', 'E'], ['Red Tonic', '1'], ['Map', 'M'], ['Menu', 'Esc or P'], ['Zoom', 'Mouse wheel'], ['Camera (keys)', 'Arrow keys']];
     B.innerHTML = `<div class="ctl">${rows.map(([a, b]) => `<div><span>${a}</span><span class="kb">${b}</span></div>`).join('')}</div><p style="margin-top:16px;opacity:.75;line-height:1.5">Tip: climbing steep slopes, gliding and sprinting all use stamina. When the wheel turns red you are exhausted and must rest until it refills.</p>`;
   } else if (menuTab === 'system') {
-    B.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;max-width:320px;margin:20px auto"><button class="mbtn main" id="sysResume">Resume</button><button class="mbtn" id="sysSave">Save game</button><button class="mbtn" id="sysTitle">Save and return to title</button><button class="mbtn" id="sysAdmin" style="border-color:#e9c46a;color:#e9c46a">Admin</button></div><div class="sh" style="text-align:center">Updates</div>${PATCH_NOTES.map(p => `<div class="qcard" style="max-width:560px;margin:10px auto"><h3>Version ${p.v} <small style="font:500 14px Alegreya Sans;color:#efe6cf;opacity:.6">${p.d}</small></h3><ul>${p.n.map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('')}`;
+    B.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;max-width:320px;margin:20px auto"><button class="mbtn main" id="sysResume">Resume</button><button class="mbtn" id="sysPhoto">Photo mode (F2)</button><button class="mbtn" id="sysSave">Save game</button><button class="mbtn" id="sysTitle">Save and return to title</button><button class="mbtn" id="sysAdmin" style="border-color:#e9c46a;color:#e9c46a">Admin</button></div><div class="sh" style="text-align:center">Updates</div>${PATCH_NOTES.map(p => `<div class="qcard" style="max-width:560px;margin:10px auto"><h3>Version ${p.v} <small style="font:500 14px Alegreya Sans;color:#efe6cf;opacity:.6">${p.d}</small></h3><ul>${p.n.map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('')}`;
     $('#sysResume').onclick = closeMenu; $('#sysSave').onclick = () => { saveGame(); toast('Game saved'); SFX.ui(); };
     $('#sysTitle').onclick = () => { saveGame(); location.reload(); };
-    $('#sysAdmin').onclick = () => adminPanel(B);
+    $('#sysAdmin').onclick = () => adminPanel(B); $('#sysPhoto').onclick = () => { SFX.ui(); photoStart(); };
   }
 }
 async function fastTravel(p) {
@@ -1010,6 +1013,9 @@ function renderSettings(B) {
   <div class="setrow"><label>Glow (bloom)</label>${seg('bloom', [[true, 'On'], [false, 'Off']], gfx.bloom)}</div>
   <div class="setrow"><label>Smooth edges</label>${seg('aa', [[true, 'On'], [false, 'Off']], gfx.aa)}</div>
   <div class="setrow"><label>Show FPS</label>${seg('fps', [[true, 'On'], [false, 'Off']], cfg.fps)}</div>
+  <div class="sh">Gameplay</div>
+  <div class="setrow"><label>Difficulty</label>${seg('diff', [['story', 'Story'], ['normal', 'Normal'], ['hard', 'Hard']], cfg.diff)}</div>
+  <div class="setrow"><label>Damage numbers</label>${seg('dmgNums', [[true, 'On'], [false, 'Off']], cfg.dmgNums !== false)}</div>
   <div class="sh">Sound</div>
   <div class="setrow"><label>Music</label>${rng('music', 0, 1, .05, cfg.music, F.music)}</div>
   <div class="setrow"><label>Effects</label>${rng('sfx', 0, 1, .05, cfg.sfx, F.sfx)}</div>
@@ -1022,7 +1028,7 @@ function renderSettings(B) {
   $$('#mbody .seg').forEach(s => s.querySelectorAll('button').forEach(b => b.onclick = () => {
     const id = s.dataset.s; let v = b.dataset.v; if (v === 'true') v = true; else if (v === 'false') v = false; else if (!isNaN(+v)) v = +v;
     if (id === 'preset') { cfg.preset = v; Object.assign(gfx, PRESETS[v]); autoScale = 1; applyGfx(); }
-    else if (['auto', 'fps', 'invertY'].includes(id)) { cfg[id] = v; if (id === 'auto' && !v) { autoScale = 1; applyRes(); } }
+    else if (['auto', 'fps', 'invertY', 'diff', 'dmgNums'].includes(id)) { cfg[id] = v; if (id === 'auto' && !v) { autoScale = 1; applyRes(); } }
     else { gfx[id] = v; applyGfx(); }
     saveCfg(); SFX.ui(); renderSettings(B);
   }));
@@ -1150,7 +1156,7 @@ function loop(now) {
       G.clock += dt / 40; if (G.clock >= 24) { G.clock -= 24; G.day++; }
       G.stats.play += rdt;
     }
-    updateWorld(dt); updateStarwell(dt); if (VEG_DET_ON) vegLodTick(3);
+    updateWorld(dt); updateStarwell(dt); if (VEG_DET_ON) vegLodTick(3); achTick(rdt); captainTick();
     saveT -= rdt; if (saveT < 0) { saveT = 15; if (!P.dead && !G.arenaLock) saveGame(); }
   } else if (!G.started && !G.cine) {
     const t = G.time0 * .04; camera.position.set(Math.sin(t) * 120, 70, -80 + Math.cos(t) * 120); camera.lookAt(0, 30, -80);

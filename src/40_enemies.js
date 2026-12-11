@@ -1,7 +1,7 @@
 /* =========================================================
    ENEMIES, PROJECTILES, PARTICLES, PICKUPS, BOSS
    ========================================================= */
-const ENEMIES = [], PROJ = [], PICKS = [], HITTABLES = [];
+const ENEMIES = [], PROJ = [], PICKS = [], HITTABLES = [], _upY = new THREE.Vector3(0, 1, 0);
 
 /* ---------- particles (one instanced mesh) ---------- */
 const PART = (() => {
@@ -275,7 +275,7 @@ function updEnemy(e, dt, dx, dz, d) {
       else if (e.st > 1.15) { e.state = 'recover'; e.st = 0; }
       break;
     }
-    case 'windup': face(T.ranged ? 10 : 5); if (e.st > T.tw * (e.elite ? .8 : 1)) { e.state = 'attack'; e.st = 0; e.didHit = false; if (T.ranged) { const from = new V3(e.x, e.y + 1.7, e.z); const tgt = new V3(P.pos.x + P.vel.x * .35, P.pos.y + 1.1, P.pos.z + P.vel.z * .35); const v = tgt.sub(from); const dist = v.length(); v.normalize().multiplyScalar(34); v.y += dist * .14; fireArrow(from, v, 'enemy', eDmg(e), e); SFX.bow(); } else { const l = d || 1; e.vx = dx / l * (e.type === 'blob' ? 8 : 6); e.vz = dz / l * (e.type === 'blob' ? 8 : 6); if (e.type === 'brute') { e.vx *= .4; e.vz *= .4; } } } break;
+    case 'windup': face(T.ranged ? 10 : 5); if (e.st > T.tw * (e.elite ? .8 : 1)) { e.state = 'attack'; e.st = 0; e.didHit = false; if (T.ranged) { const from = new V3(e.x, e.y + 1.7, e.z); const tgt = new V3(P.pos.x + P.vel.x * .35, P.pos.y + 1.1, P.pos.z + P.vel.z * .35); const v = tgt.sub(from); const dist = v.length(); v.normalize().multiplyScalar(34); v.y += dist * .14; fireArrow(from, v, 'enemy', eDmg(e), e); if (e.captain) for (const s of [-1, 1]) fireArrow(from, v.clone().applyAxisAngle(_upY, s * .09), 'enemy', eDmg(e), e); SFX.bow(); } else { const l = d || 1; e.vx = dx / l * (e.type === 'blob' ? 8 : 6); e.vz = dz / l * (e.type === 'blob' ? 8 : 6); if (e.type === 'brute') { e.vx *= .4; e.vz *= .4; } } } break;
     case 'attack': {
       if (!T.ranged && !e.didHit && e.st > .05 && e.st < .25) {
         const reach = T.atkR + .5;

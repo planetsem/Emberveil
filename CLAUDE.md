@@ -34,6 +34,7 @@ Slash commands in `.claude/commands/`: `/ship` (build, test, patch notes, commit
 | 49_invui.js | inventory screen + 3D preview, cooking screen |
 | 50_game.js | game state `G`, `PATCH_NOTES`, dialogue (`say`), NPCs, villagers + side activities (`VDEF`, `talk*`, challenges), chests, towers, shrines, quests (`objective`), save/load, HUD, menus, main loop, `boot` |
 | 58_cine.js | cutscene player (`cinePlay`, shots of `{ d, cam, text, start, end, tick }`), every story cutscene, `CINE_LIST` + `cineTest` for the admin menu |
+| 59_extra.js | feats (`FEATS`, `achv`), difficulty (`DIFF`, `cfg.diff`), Hollow captains (`CAPTAINS`), photo mode (`PHOTO`, F2). Save fields `G.ach`, `G.captains` |
 
 ## Things that bite (learned the hard way)
 - **Hosting**: the live game is a Claude artifact. The host does not serve `.glb`, blocks images from `data:` URLs, and throttles bursts of requests. So models are self-contained glTF saved as `.json`, textures are decoded by hand in `loadAssets`, and models load 3 at a time. The title screen footer reports `N/53 models loaded`; if Sem sends a screenshot with red text there, start from it.

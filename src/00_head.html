@@ -237,6 +237,23 @@ body.ff #ffhint{opacity:1;color:#ffd36a}
 #bossbar .b i{position:relative;z-index:1}
 #bossbar .b u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--paper);z-index:2;box-shadow:0 0 0 1px var(--ink)}
 #bossbar .pz{width:46%;height:5px;margin:7px auto 0;background:rgba(0,0,0,.55);box-shadow:0 0 0 1px var(--ink)}
+#bossbar.cap .b u,#bossbar.cap .pz{display:none}
+#achpop{position:fixed;left:50%;top:18px;transform:translate(-50%,-140%);z-index:70;display:flex;gap:12px;align-items:center;padding:10px 20px 10px 14px;border-radius:12px;background:linear-gradient(90deg,rgba(14,12,9,.92),rgba(30,22,12,.86));border:1px solid #e9c46a;box-shadow:0 6px 24px rgba(0,0,0,.4);transition:transform .5s cubic-bezier(.2,.9,.3,1.2);pointer-events:none}
+#achpop.on{transform:translate(-50%,0)}
+#achpop i{font-style:normal;font-size:30px;color:#ffd24a;text-shadow:0 0 12px #ff9a30}
+#achpop em{display:block;font:600 11px 'Alegreya Sans';letter-spacing:.14em;text-transform:uppercase;color:#e9c46a}
+#achpop b{display:block;font:700 19px 'Alegreya SC'}#achpop small{opacity:.8}
+.feats{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.feat{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(0,0,0,.25);border:1px solid rgba(233,196,106,.15);opacity:.55}
+.feat.on{opacity:1;border-color:rgba(233,196,106,.6);background:rgba(233,196,106,.08)}
+.feat i{font-style:normal;font-size:24px;color:#8a7a5a}.feat.on i{color:#ffd24a;text-shadow:0 0 10px #ff9a30}
+.feat b{display:block}.feat small{opacity:.75}
+body.photo #hud,body.photo #bossbar,body.photo #toasts{opacity:0!important}
+#photo{position:fixed;left:18px;bottom:18px;z-index:65;max-width:360px}
+#photo .ph{background:rgba(14,12,9,.82);border:1px solid rgba(233,196,106,.45);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;color:#efe6cf}
+#photo small{opacity:.7;font-size:12px}#photo label{display:flex;flex-direction:column;gap:2px;font-size:13px}
+#photo .phf{display:flex;flex-wrap:wrap;gap:6px}#photo button{font:600 13px 'Alegreya Sans';padding:5px 10px;border-radius:7px;border:1px solid #6a5a3a;background:#1d1a14;color:#efe6cf;cursor:pointer}
+#photo button.on,#photo button.main{border-color:#e9c46a;color:#ffe08a}
 #bossbar .pz i{display:block;height:100%;width:0;background:#ffe08a;transition:width .2s}
 /* dialogue */
 #dlg{animation:dlgin .28s cubic-bezier(.2,.8,.2,1);background:linear-gradient(180deg,rgba(28,24,19,.95),rgba(16,14,11,.95));border-color:rgba(233,196,106,.55)}
@@ -396,6 +413,7 @@ body.flurry #hurt{opacity:1;box-shadow:inset 0 0 200px rgba(110,190,255,.75);tra
   <button id="tPause">II</button>
   <button id="tBag" title="Inventory"><svg viewBox="0 0 24 24"><path d="M6 8h12l-1 12H7zM9 8V6a3 3 0 016 0v2" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg></button>
 </div>
+<div id="achpop" class="txt-o"><i>&#10022;</i><div><em>Feat unlocked</em><b></b><small></small></div></div><div id="photo" class="hidden"></div>
 <div id="story"><p></p></div>
 <button id="skip" class="hidden">Skip</button>
 <div id="title" class="screen hidden"><div id="embers"></div>
